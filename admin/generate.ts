@@ -53,7 +53,7 @@ function generate(path:string, dest:string){
     const end=time()
     stage('ZIPを確定・検査')
     const report:BuildInfo={
-      version, fingerprint:hash, builtAt:new Date().toISOString(), works:works.length,
+      version, searchLayout:1, fingerprint:hash, builtAt:new Date().toISOString(), works:works.length,
       articles, characters, authors, files, indexFiles, indexBytes, htmlBytes,
       readMs:ready-start, pagesMs:html-ready, indexMs:end-html, buildMs:end-start
     }

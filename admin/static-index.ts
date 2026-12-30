@@ -47,22 +47,25 @@ function flush(buffers:Bytes[], kind:'bi'|'joins'|'routes', emit:Emit) {
 type Chain={first:number;last:number}
 type Group={id:number;ids:number[];first:number;anchor:number;inherit:number}
 
-export function buildIndex(rows:Row[],emit:Emit,stage:(s:string)=>void):void {
-  stage('著者と1文字・2文字の索引を作成')
+export function authorColumn(rows:Row[]){
   const authors=new Map<string,number>()
   const codes=Buffer.alloc(rows.length)
-  let capacity=0
   for(let i=0;i<rows.length;i++){
     const r=rows[i]
     if(!authors.has(r.author))authors.set(r.author,authors.size)
     if(authors.size>256)throw Error('公開版の著者フィルターは256名までです。')
     codes[i]=authors.get(r.author)!
-    // UTF-16 code units are an upper bound for the code point positions below.
-    capacity+=r.body.length
   }
-  if(capacity>=0xffffffff)throw Error('索引の文字位置の上限を超えました。')
   const names=Buffer.from(JSON.stringify([...authors.keys()])+'\n')
-  emit('filters/author.ngz',gzipSync(Buffer.concat([names,codes]),{level:6}))
+  return gzipSync(Buffer.concat([names,codes]),{level:6})
+}
+
+export function buildIndex(rows:Row[],emit:Emit,stage:(s:string)=>void):void {
+  stage('著者と1文字・2文字の索引を作成')
+  // UTF-16 code units are an upper bound for the code point positions below.
+  const capacity=rows.reduce((n,r)=>n+r.body.length,0)
+  if(capacity>=0xffffffff)throw Error('索引の文字位置の上限を超えました。')
+  emit('filters/author.ngz',authorColumn(rows))
 
   // Position zero terminates a chain. A chain is sorted by article, then offset.
   // Each starting position belongs to at most one sequence at a given length.

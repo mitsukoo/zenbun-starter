@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto'
 import type {Release,Target,Progress} from './contract.ts'
 import {type Snapshot,digest} from './snapshot.ts'
 import {StaticArchive} from '../archive.ts'
+import {bindSearch} from '../search-shell.ts'
 import {articleText} from '../../src/gram-excerpt.ts'
 import {urlFor,digits,esc} from '../../scripts/common.ts'
 import {titleFor,titleBase} from '../../src/edition.ts'
@@ -31,6 +32,7 @@ export function stage(dir:string,zipPath:string,target:Target,canonical:string,s
   }
   try{
     const {version,articles,characters,works,fingerprint}=archive.info
+    if(archive.info.searchLayout!==1)throw Error('旧画面のプレビューです。管理室で静的版を再生成してください。')
     check(fingerprint===snap.fingerprint&&version===snap.version&&/^p2-[a-f0-9]{16}$/.test(version))
     check(articles===snap.summary.articles&&characters===snap.summary.characters&&works===snap.rows.length)
     const read=(key:string)=>{const b=archive.read(key);check(b);return b}
@@ -40,7 +42,9 @@ export function stage(dir:string,zipPath:string,target:Target,canonical:string,s
       return readFileSync(file)
     }
     const brand=titleFor(cf)
-    const index=ui('index.html').toString()
+    const authors=read('ngram/'+version+'/filters/author.ngz')
+    const index=bindSearch(ui('index.html').toString(),version,articles,authors)
+      .replace(/<link rel="modulepreload" href="\/ngram\/engine\.js">/g,'')
       .replace(/<link rel="canonical"[^>]*>/,'<link rel="canonical" href="'+origin+'/">')
       .replace('青空文庫で公開された日本文学','青空文庫などから収録した作品')
     const js=index.match(/src="\/assets\/(index-[\w-]+\.js)/)?.[1]

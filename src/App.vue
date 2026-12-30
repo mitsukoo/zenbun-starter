@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, reactive, computed, onMounted, nextTick } from 'vue'
+import { ref, shallowRef, reactive, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import Icon from './Icon.vue'
 import {renderEdition,manualHref,manualLabel} from './edition'
 import {decodePages,groupNumbers,readingLink} from './reading-links'
@@ -40,9 +40,41 @@ function engineFromUrl():EngineName{
 }
 const engine=ref<EngineName>(engineFromUrl())
 const form=ref<HTMLFormElement>(),input=ref<HTMLInputElement>(),resultTop=ref<HTMLElement>()
-const q=ref(''),active=ref(''),busy=ref(false),panel=ref(false),error=ref(''),page=ref(1),count=ref(0),hasSearch=ref(false)
+const q=ref(''),active=ref(''),busy=ref(false),panel=ref(false),page=ref(1),count=ref(0),hasSearch=ref(false)
+import {noticeFor,readSearch,restriction,SearchFailure} from './search-request'
+const error=ref<(ReturnType<typeof noticeFor>&{missing:number})>()
+const waitSeconds=ref(0)
+let timer:number|undefined
+let retryPage=1,retryInput=''
+function clearNotice(){
+  window.clearInterval(timer)
+  waitSeconds.value=0
+  error.value=undefined
+}
+onUnmounted(clearNotice)
+function warn(reason:unknown,target=1,missing=0,inputValue=q.value){
+  clearNotice()
+  const notice=noticeFor(restriction()??reason)
+  error.value={...notice,missing}
+  retryPage=target
+  retryInput=inputValue
+  if(notice.until>Date.now()){
+    const tick=()=>{
+      waitSeconds.value=Math.max(0,Math.ceil((notice.until-Date.now())/1000))
+      if(!waitSeconds.value)window.clearInterval(timer)
+    }
+    timer=window.setInterval(tick,250)
+    tick()
+  }
+}
+function retry(){
+  if(busy.value||waitSeconds.value||!error.value)return
+  if(!catalog.value){void loadCatalog();return}
+  const same=q.value===retryInput
+  void search(same?retryPage:1,false,same&&!!error.value.missing,true)
+}
 const filters=reactive<Partial<Filters>>(publication ? {author:''} : {author:'',prefecture:'',category:''})
-const metrics=ref<Metrics>(),rows=shallowRef<(Detail&{pieces:ReturnType<typeof excerpt>})[]>([])
+const metrics=ref<Metrics>(),rows=shallowRef<(Detail&{pieces:ReturnType<typeof excerpt>;missing?:boolean})[]>([])
 let hits:Hits=[], serial=0, composing=false, lastIME=-Infinity
 const dialog=ref<HTMLDialogElement>(),mode=ref<'books'|'help'>('help'),books=ref<Book[]>([]),bookAuthor=ref(''),bookQuery=ref(''),bookError=ref(false)
 const library=computed(()=>books.value.filter(b=>(!bookAuthor.value||b.author===bookAuthor.value)&&b.title.includes(bookQuery.value.trim())))
@@ -101,8 +133,10 @@ function enter(e:KeyboardEvent){if(e.isComposing||e.keyCode===229)lastIME=perfor
 function submit(){
   if(!composing && performance.now()-lastIME>80)void search()
 }
-async function search(target=1,restore=false,paging=false){
+async function search(target=1,restore=false,paging=false,retrying=false){
   if(!catalog.value||composing)return
+  if(waitSeconds.value&&(q.value.trim()||filtered.value))return
+  const inputValue=q.value
   const seq=++serial
   const method=engine.value
   const raw=(paging?active.value:q.value).trim().normalize('NFC')
@@ -111,7 +145,7 @@ async function search(target=1,restore=false,paging=false){
   const params=new URLSearchParams(publication ? undefined : {engine:method})
   if(term)params.set('q',term)
   for(const [k,v] of Object.entries(selected))params.set(k,v)
-  error.value=''
+  clearNotice()
   if(!term&&!filtered.value){
     hasSearch.value=busy.value=false;hits=[];rows.value=[];count.value=0;metrics.value=undefined
     setAddress(params,restore)
@@ -157,22 +191,42 @@ async function search(target=1,restore=false,paging=false){
       hasSearch.value=true
     }
     const painted=()=>new Promise<number>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(performance.now()-start))))
-    // Active filters can publish fully functional article links and counts
-    // from the in-memory catalog. Full paint is timed separately as before.
-    const details=Promise.all(visible.map(h=>h.data()))
+    // Surface links as soon as the index resolves. Keep excerpt failures
+    // isolated so that a single failed GET cannot erase a confirmed count.
+    const summaries=visible.length>0&&visible.every(h=>h.summary)
     let listPaint:Promise<number>|undefined
-    if(filtered.value&&visible.length&&visible.every(h=>h.summary)){
+    if(summaries){
       publish()
-      rows.value=visible.map(h=>decorate(h.summary!()))
+      if(!retrying||!paging)rows.value=visible.map(h=>decorate(h.summary!()))
       listPaint=nextTick().then(painted)
     }
-    const loaded=await details
+    const failures:unknown[]=[]
+    const loaded=await Promise.all(visible.map(async(h,i)=>{
+      if(retrying&&paging&&!rows.value[i]?.missing)return rows.value[i]
+      try{
+        const row=decorate(await h.data())
+        if(seq===serial&&summaries){
+          const next=rows.value.slice()
+          next[i]=row
+          rows.value=next
+        }
+        return row
+      }catch(e){
+        if(!h.summary)throw e
+        failures.push(e)
+        return {...decorate(h.summary()),missing:true}
+      }
+    }))
     if(seq!==serial)return
     if(!listPaint)publish()
-    rows.value=loaded.map(decorate)
+    rows.value=loaded
+    if(failures.length){
+      const limited=failures.find(e=>e instanceof SearchFailure&&(e.code===403||e.code===401||e.until>Date.now()))
+      warn(limited??failures[0],target,failures.length,inputValue)
+    }
     busy.value=false
     await nextTick()
-    if(paging)resultTop.value?.scrollIntoView({block:'start'})
+    if(paging&&!retrying)(error.value?document.querySelector('.search-notice'):resultTop.value)?.scrollIntoView({block:'start'})
     const dom=performance.now()-start
     const paint=await painted()
     const list=listPaint?await listPaint:paint
@@ -182,23 +236,32 @@ async function search(target=1,restore=false,paging=false){
   }catch(e){
     if(seq!==serial)return
     hits=[];rows.value=[];count.value=0;hasSearch.value=false;metrics.value=undefined
-    busy.value=false;error.value='検索データを読み込めませんでした。ページを再読み込みしてください。'
-    console.error(e)
+    busy.value=false
+    warn(e,target,0,inputValue)
   }
 }
-onMounted(async()=>{
-  if(publication && masthead.value) renderEdition(masthead.value)
+async function loadCatalog(){
+  clearNotice()
+  busy.value=true
   try{
-    if(engine.value==='ngram'){
-      // A failed preload is retried on demand by the normal search path.
-      void getEngine('ngram').then(m=>m.prepare?.()).catch(()=>{})
-    }
-    const response=await fetch('/catalog.json')
-    if(!response.ok)throw Error()
-    catalog.value=await response.json()
+    catalog.value=await readSearch('/catalog.json',async response=>{
+      const c:Catalog=await response.json()
+      if(!Array.isArray(c.author)||!Array.isArray(c.series)||!Array.isArray(c.shelves))throw Error()
+      const snapshot=document.querySelector<HTMLMetaElement>('meta[name="search-snapshot"]')?.content
+      if(snapshot&&Number(snapshot.split('/')[1])!==c.articles)throw Error('目録と索引の不一致')
+      return c
+    })
+    busy.value=false
     window.addEventListener('popstate',restore)
-    restore()
-  }catch{error.value='書誌データを読み込めませんでした。ページを再読み込みしてください。'}
+    if(q.value)void search()
+    else restore()
+  }catch(e){busy.value=false;warn(e)}
+}
+onUnmounted(()=>window.removeEventListener('popstate',restore))
+onMounted(()=>{
+  if(publication && masthead.value) renderEdition(masthead.value)
+  if(engine.value==='ngram')void getEngine('ngram').then(m=>m.prepare?.()).catch(()=>{})
+  void loadCatalog()
 })
 </script>
 <template>
@@ -251,12 +314,12 @@ onMounted(async()=>{
                 @keydown.enter="enter">
               <button v-if="q" class="clear" type="button" aria-label="キーワードを消す" @click.prevent="q='';input?.focus();search()"><Icon name="close"/></button>
             </label>
-            <button type="submit" class="go" :disabled="!catalog">{{busy?'検索中':'検索'}}</button>
+            <button type="submit" class="go" :disabled="!catalog||waitSeconds>0">{{busy&&catalog?'検索中':'検索'}}</button>
           </div>
           <div class="filters">
-            <label v-for="k in keys" :key="k" v-memo="[filters[k],narrow,catalog]" :class="{selected:!!filters[k]}">
+            <label v-for="k in keys" :key="k" v-memo="[filters[k],narrow,catalog,waitSeconds>0]" :class="{selected:!!filters[k]}">
               <Icon :name="icons[k]!"/>
-              <select v-model="filters[k]" :aria-label="names[k]" :id="k" @change="search()">
+              <select :disabled="waitSeconds>0" v-model="filters[k]" :aria-label="names[k]" :id="k" @change="search()">
                 <option value="">{{narrow&&!publication?'':'すべての'}}{{names[k]}}</option>
                 <option v-for="v in catalog?.[k]" :key="v" :value="v">{{v}}</option>
               </select>
@@ -267,13 +330,22 @@ onMounted(async()=>{
         </form>
         <div class="suggest">
           <span>検索例</span>
-          <button v-for="term in ['河童','天狗','遠野','山 神様','東京 神社']" :key="term" @click="example(term)">{{term}}</button>
+          <button v-for="term in ['河童','天狗','遠野','山 神様','東京 神社']" :key="term" :disabled="waitSeconds>0" @click="example(term)">{{term}}</button>
           <button v-if="hasSearch||filtered" class="reset" @click="reset">条件をクリア</button>
         </div>
         <p v-if="!publication && filtered" class="disclaimer">都道府県・カテゴリーは性能検証用の架空の分類です。</p>
       </div>
     </section>
-    <p v-if="error" role="alert">{{error}}</p>
+    <div v-if="error" class="search-notice wide" role="alert">
+      <div>
+        <strong>{{error.missing?'抜粋を'+error.missing+'件表示できません。作品名から本文を開けます。':catalog?'検索を完了できませんでした。':'作品目録を読み込めませんでした。'}}</strong>
+        <p>{{error.message}}</p>
+        <small>{{error.detail}}</small>
+      </div>
+      <button type="button" aria-live="off" :disabled="busy||waitSeconds>0" @click="retry">
+        {{waitSeconds?'再試行まで '+waitSeconds+' 秒':error.missing?'抜粋を再試行':'再試行'}}
+      </button>
+    </div>
     <section v-if="!hasSearch" class="shelf wide">
       <div class="section-head">
         <h2><Icon name="book"/>作品を読む</h2><span class="rule"></span>
@@ -298,17 +370,18 @@ onMounted(async()=>{
       </div>
       <a class="result" v-proximity v-for="(r,index) in rows" :key="index" :href="readingLink(r.url,groups)+'#'+currentParams">
         <div class="result-head"><h3>{{r.meta.title}}</h3><span>第{{r.meta.part}}節</span><span>{{r.meta.author}}</span><Icon name="right"/></div>
-        <p v-if="!r.pieces.length" class="excerpt" aria-hidden="true">本文を読み込んでいます…</p>
+        <p v-if="r.missing" class="excerpt unavailable">抜粋を取得できませんでした。本文を開く →</p>
+        <p v-else-if="!r.pieces.length" class="excerpt" aria-hidden="true">本文を読み込んでいます…</p>
         <p v-else class="excerpt"><template v-for="(p,i) in r.pieces" :key="i"><mark v-if="p.mark">{{p.text}}</mark><template v-else>{{p.text}}</template></template></p>
         <div v-if="!publication" class="tags"><span>検証用</span>{{r.meta.prefecture}}　/　{{r.meta.category}}</div>
       </a>
       <nav v-if="pages>1" class="pagination" aria-label="検索結果のページ">
-        <button :disabled="page<=1||busy" @click="search(page-1,false,true)" aria-label="前のページ">‹</button>
+        <button :disabled="page<=1||busy||waitSeconds>0" @click="search(page-1,false,true)" aria-label="前のページ">‹</button>
         <template v-for="(p,i) in visiblePages" :key="p">
           <span v-if="i&&p-visiblePages[i-1]>1">…</span>
-          <button :aria-current="p===page?'page':undefined" :disabled="busy" @click="search(p,false,true)">{{p}}</button>
+          <button :aria-current="p===page?'page':undefined" :disabled="busy||waitSeconds>0" @click="search(p,false,true)">{{p}}</button>
         </template>
-        <button :disabled="page>=pages||busy" @click="search(page+1,false,true)" aria-label="次のページ">›</button>
+        <button :disabled="page>=pages||busy||waitSeconds>0" @click="search(page+1,false,true)" aria-label="次のページ">›</button>
       </nav>
     </section>
   </main>
@@ -355,6 +428,14 @@ onMounted(async()=>{
 </template>
 
 <style>
+.search-notice[role=alert]{display:flex;align-items:center;justify-content:space-between;gap:14px;max-width:900px;margin:24px auto;padding:18px 22px;text-align:left;line-height:1.65;font-size:15px;color:#563b22;background:#fff9e9;border:1px solid #ddcaa1;border-radius:12px}
+.search-notice p{margin:4px 0}
+.search-notice small{font:12px/1.5 ui-monospace,monospace;color:#735a40;overflow-wrap:anywhere}
+.search-notice button{flex-shrink:0;min-height:44px;border-radius:7px;padding:8px 20px;background:#17503d;color:#fff;font-weight:600}
+.search-notice button:disabled{background:#e9e4d7;color:#514c42;cursor:wait}
+.search-notice button:hover:not(:disabled){background:#103e2f;color:#fff}
+.result .excerpt.unavailable{color:#765027}
+@media(max-width:600px){.search-notice[role=alert]{align-items:stretch;flex-direction:column;padding:16px}}
 /* The button already indicates progress. Avoid compositing a full-page layer
    on every keystroke and allow navigation while a new excerpt is arriving. */
 section.results[aria-busy=true]{opacity:1}

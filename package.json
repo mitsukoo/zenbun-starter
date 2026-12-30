@@ -1,6 +1,6 @@
 {
   "name": "zenbun-starter",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,6 +9,7 @@
   "scripts": {
     "admin": "npm run admin:build && npm run admin:serve",
     "admin:init": "node --import tsx admin/init-local.ts",
+    "admin:refresh": "node --import tsx admin/init-local.ts --refresh",
     "admin:export": "node --import tsx admin/publish/export.ts",
     "admin:build": "vite build --config admin/vite.config.ts",
     "admin:serve": "node --import tsx admin/server.ts",

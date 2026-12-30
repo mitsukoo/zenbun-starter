@@ -2,7 +2,15 @@
 
 自分の原稿から、日本語の部分一致検索と読書画面を備えた静的サイトを作れます。編集用のSQLiteと管理画面は自分のPCで使い、読者には静的な本文と索引を配信します。
 
-**v1.0.2**　[構築・運用マニュアル](https://mitsukoo.github.io/zenbun-manual/)　[小さな実習サイト](https://mitsukoo.github.io/zenbun-manual/example/site/)　[実証サイト・AWS](https://zenbun.kbdb.dev/)　[実証サイト・Cloudflare](https://zenbun2.kbdb.dev/)
+**v1.0.3**　[構築・運用マニュアル](https://mitsukoo.github.io/zenbun-manual/)　[小さな実習サイト](https://mitsukoo.github.io/zenbun-manual/example/site/)　[実証サイト・AWS](https://zenbun.kbdb.dev/)　[実証サイト・Cloudflare](https://zenbun2.kbdb.dev/)
+
+## 以前の版から更新する
+
+v1.0.3 では検索画面と索引の版を揃え、一時的な通信障害を自動で再試行します。抜粋が欠けても作品名と件数は残ります。アクセス制限を受けた場合は自動再送を止め、再試行の目安を表示します。[エラー表示の見方と再試行](https://mitsukoo.github.io/zenbun-manual/recovery.html#reader)
+
+既存の文庫は [Mac・Windowsの更新手順](https://mitsukoo.github.io/zenbun-manual/recovery.html#upgrade) を先に確認してください。管理室を終了してバックアップを取り、ソースの更新後に `npm ci` → `npm run admin:refresh` → `npm run admin` の順に実行します。管理室で静的版を再生成してください。WindowsのPowerShellでは `npm.cmd` を使います。
+
+`admin:refresh` は画面の生成物を `data/previous-ui-…` に退避して作り直します。作品・履歴・設定は維持されます。公開中のサイトには次回の作品変更と一緒に反映します。既存環境で `admin:init` をやり直す必要はありません。
 
 ## 使うPCを選ぶ
 
@@ -15,7 +23,7 @@
 MacではNode.js 22.23.5、GitHub ActionsのWindowsとUbuntuではNode.js 24で動作確認しました。Node.js 22.19以降の22系、または24 LTSを使ってください。新しい作業フォルダーを使います。ローカルの試用にクラウド契約は不要です。
 
 ```sh
-git clone --branch v1.0.2 --depth 1 https://github.com/mitsukoo/zenbun-starter.git my-library
+git clone --branch v1.0.3 --depth 1 https://github.com/mitsukoo/zenbun-starter.git my-library
 cd my-library
 npm ci
 npm run admin:init
@@ -52,6 +60,14 @@ npm test
 ```
 
 通常のテストでは専用データを使う項目をスキップします。[初回構築試験](.github/workflows/first-install.yml)は空の環境でサンプルの生成、両版の書き出し、模擬配信によるブラウザ検索、Wranglerの起動、AWSの初回ファイルの事前検査を実行します。クラウドの認証情報は使用しません。公開版を作るには管理室の静的プレビュー機能を使用します。管理室をインターネットに公開しないでください。
+
+新規サンプル1作品を上記の設定例で書き出した直後に、次のコマンドで通信断、古い本文、破損した索引、HTTP 403・429・503、抜粋の再取得を確認できます。実際の配信先には接続しません。
+
+```sh
+npx playwright install chromium webkit
+node --import tsx scripts/check-delivery.mjs
+node --import tsx scripts/check-delivery.mjs --webkit
+```
 
 ## 利用条件
 

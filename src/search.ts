@@ -1,3 +1,4 @@
+import {createSearch} from './scale-search.ts'
 export const keys=['author','prefecture','category'] as const
 export type Key=typeof keys[number]
 export type Filters=Record<Key,string>
@@ -10,7 +11,18 @@ export interface Engine {prepare?:()=>Promise<void>;search:(q:string|null,opts:{
 const paths={pagefind:'/pagefind/pagefind.js',ngram:'/ngram/engine.js'} as const
 export type EngineName=keyof typeof paths
 const modules:Partial<Record<EngineName,Promise<Engine>>>={}
-const loadEngine=(url:string):Promise<Engine>=>import(/* @vite-ignore */ url)
+async function loadEngine(url:string):Promise<Engine>{
+  // A stale or failed dynamic import can stay in Safari's module map.
+  // Deploy the runtime inside the versioned UI and reuse the same postings.
+  const snapshot=document.querySelector<HTMLMetaElement>('meta[name="search-snapshot"]')?.content
+  if(url===paths.ngram && snapshot){
+    const spec=/^(p2-[0-9a-f]{16})\/(\d+)$/.exec(snapshot)
+    if(!spec)throw Error('検索データの版が不正です')
+    const authors=document.querySelector<HTMLMetaElement>('meta[name="search-authors"]')?.content
+    return createSearch('/ngram/'+spec[1]+'/',Number(spec[2]),true,undefined,authors)
+  }
+  return import(/* @vite-ignore */ url)
+}
 export const getEngine=(name:EngineName)=>modules[name]??=loadEngine(paths[name]).catch(e=>{
   delete modules[name]
   throw e

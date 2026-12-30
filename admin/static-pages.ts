@@ -6,6 +6,8 @@ import { articleText } from '../src/gram-excerpt.ts'
 import { stride } from '../src/gram-codec.ts'
 import { readerScript } from '../scripts/reading-map.ts'
 import type { Detail } from './types.ts'
+import { authorColumn } from './static-index.ts'
+import { bindSearch } from './search-shell.ts'
 
 type Emit = (key: string, data: Uint8Array) => void
 type Book = { title: string; author: string; url: string }
@@ -19,7 +21,7 @@ const covers = ['052454','000069','000773','000521']
 
 // The public shell is already compiled and has no dependency on the admin API.
 // Keep its pinned assets. Only the collection labels vary for a local preview.
-function shell(version: string, articles: number, emit: Emit) {
+function shell(version: string, articles: number, authors: Buffer, emit: Emit) {
   const input = readFileSync(base+'index.html','utf8')
   const js = input.match(/src="\/(assets\/index-[\w-]+\.js)"/)?.[1]
   const css = input.match(/href="\/(assets\/index-[\w-]+\.css)"/)?.[1]
@@ -39,7 +41,7 @@ function shell(version: string, articles: number, emit: Emit) {
   if (!index.includes(preview) || index.includes('rel="canonical"') || !bundle.includes('静的プレビュー')) {
     throw Error('公開版の画面構成を確認してください。')
   }
-  emit('index.html',Buffer.from(index))
+  emit('index.html',Buffer.from(bindSearch(index,version,articles,authors)))
   emit(asset,Buffer.from(bundle))
   for (const path of [css,'mark.svg','kappa.webp','kokoro.webp','koya.webp','tono.webp','valley.webp']) {
     emit(path, readFileSync(base+path))
@@ -125,6 +127,6 @@ ${aside}`
   emit('books.json',Buffer.from(JSON.stringify(books)))
   emit('reader.js',Buffer.from(readerScript(active.map(w=>w.lengths))))
   emit('reader.css',Buffer.concat([readFileSync(base+'reader.css'),Buffer.from('\n'),readFileSync(new URL('../src/reading.css',import.meta.url))]))
-  shell(version,articles,emit)
+  shell(version,articles,authorColumn(rows),emit)
   return rows
 }

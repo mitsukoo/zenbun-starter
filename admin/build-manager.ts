@@ -38,7 +38,7 @@ export class BuildManager {
   status():StaticStatus{
     const info=this.hosted?.archive.info??null
     return {
-      info,changed:!info||info.fingerprint!==fingerprint(this.library.db),
+      info,changed:!info||info.searchLayout!==1||info.fingerprint!==fingerprint(this.library.db),
       archiveBytes:this.hosted?.archive.bytes??0,
       running:this.busy,stage:this.stage,startedAt:this.startedAt,
       elapsedMs:this.busy?Date.now()-this.startedAt:this.elapsedMs,error:this.error

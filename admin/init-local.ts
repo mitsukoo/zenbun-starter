@@ -84,10 +84,9 @@ async function shells(stage:string){
   const index=read(join(base,'index.html'))
     .replace(/<title>.*?<\/title>/,'<title>'+titleBase+' ｜ 日本文学の全文検索</title>')
     .replace(/<meta name="description"[^>]*>/,'<meta name="description" content="作品の本文を一文字から検索して読めます。"><link rel="canonical" href="https://library.example/">')
-    .replace(/<script>\s*import\([\s\S]*?<\/script>/,'<link rel="modulepreload" href="/ngram/engine.js">')
   const assets=readdirSync(join(base,'assets'))
   if(assets.length!==2||!assets.every(name=>/^index-[\w-]+\.(js|css)$/.test(name)&&index.includes('/assets/'+name))
-    ||!index.includes('https://library.example/')||index.includes('<script>'))throw Error('検索画面の生成結果を確認してください。')
+    ||!index.includes('https://library.example/')||!index.includes('name="search-layout"')||index.includes('/ngram/engine.js'))throw Error('検索画面の生成結果を確認してください。')
   const pub=join(root,'public')
   for(const key of ['kappa.webp','kokoro.webp','koya.webp','mark.svg','tono.webp','valley.webp']){
     copyFileSync(join(pub,key),join(base,key))
@@ -110,8 +109,46 @@ async function shells(stage:string){
   }
 }
 
+// Only swap the two generated shells. Never move an editor DB, its history,
+// a previous preview, or any publishing settings into a web directory.
+async function refresh(){
+  const views=['sites/publication','editions']
+  for(const key of ['','sites',...views,'local-admin']){
+    if(!lstatSync(join(data,key),{throwIfNoEntry:false})?.isDirectory())
+      throw Error('初期化済みの文庫フォルダーで実行してください。')
+  }
+  if(!lstatSync(join(data,'local-admin/library.sqlite'),{throwIfNoEntry:false})?.isFile())
+    throw Error('既存の文庫データが見つかりません。')
+  if(lstatSync(join(data,'local-admin/publishing/active.pid'),{throwIfNoEntry:false}))
+    throw Error('公開処理が終了してから実行してください。')
+  const stage=mkdtempSync(join(data,'.refresh-'))
+  try{
+    await shells(stage)
+    const saved=mkdtempSync(join(data,'previous-ui-'))
+    mkdirSync(join(saved,'sites'))
+    const moved:string[]=[],installed:string[]=[]
+    try{
+      for(const key of views){
+        renameSync(join(data,key),join(saved,key))
+        moved.push(key)
+        renameSync(join(stage,key),join(data,key))
+        installed.push(key)
+      }
+    }catch(e){
+      try{
+        for(const key of installed.reverse())renameSync(join(data,key),join(stage,key))
+        for(const key of moved.reverse())renameSync(join(saved,key),join(data,key))
+      }catch{throw Error('画面の復元が中断しました。旧ファイルを確認してください。 '+saved)}
+      throw e
+    }
+    console.log('旧画面の保存先',saved)
+    console.log('画面を更新しました。npm run admin で管理室を開き、静的プレビューを再生成してください。公開先は変更していません。')
+  }finally{rmSync(stage,{recursive:true,force:true})}
+}
+
 async function init(){
   if(process.argv.length>3)throw Error('npm run admin:init -- [作品配列.json]')
+  if(process.argv[2]==='--refresh')return refresh()
   for(const path of [data,join(data,'sites')]){
     const stat=lstatSync(path,{throwIfNoEntry:false})
     if(stat&&!stat.isDirectory())throw Error('data と data/sites は通常のディレクトリにしてください。')

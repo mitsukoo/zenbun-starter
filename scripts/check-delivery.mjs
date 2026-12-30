@@ -1,12 +1,13 @@
 // Only run on a new sample installation. Playwright intercepts every request.
 // The cloud gateways run against local files, with no DNS, cloud API or credentials.
-import {chromium} from 'playwright'
+import {chromium,webkit} from 'playwright'
 import {readFileSync,readdirSync,existsSync} from 'node:fs'
 import {join,resolve,extname} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {runInNewContext} from 'node:vm'
 import assert from 'node:assert/strict'
 import {renderGate,parseGate} from '../admin/publish/aws-gate.ts'
+import {checkRecovery} from './check-recovery.mjs'
 const json=file=>JSON.parse(readFileSync(file,'utf8'))
 const ids=readdirSync('data/bootstrap').filter(id=>/^[0-9a-f]{24}$/.test(id))
 assert.equal(ids.length,1)
@@ -28,7 +29,8 @@ const env={
   GATE:{fetch:async()=>new Response('ok')}
 }
 globalThis.caches={default:{match:async()=>null,put:async()=>{}}}
-const browser=await chromium.launch()
+// Run with --webkit to repeat the same local checks in Playwright WebKit.
+const browser=await (process.argv.includes('--webkit')?webkit:chromium).launch()
 try{
   for(const dest of ['aws','cloudflare']){
     const site=join(root,dest,'site')
@@ -37,7 +39,7 @@ try{
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     page.on('response',res=>{if(!res.ok())errors.push(res.status()+' '+res.url())})
-    await page.route('**/*',async route=>{
+    const deliver=async route=>{
       const req=route.request(), u=new URL(req.url())
       assert.equal(u.origin,'https://'+domain)
       let key=u.pathname
@@ -53,7 +55,8 @@ try{
       const file=join(site,key)
       assert(existsSync(file),key)
       return route.fulfill({path:file,contentType:extname(file)==='.ngz'?'application/octet-stream':undefined})
-    })
+    }
+    await page.route('**/*',deliver)
     await page.goto('https://'+domain+'/')
     const go=page.locator('form button[type=submit]:enabled')
     await go.waitFor()
@@ -71,5 +74,6 @@ try{
     assert.deepEqual(errors,[])
     console.log('PASS',dest,'sample search and reading through simulated gateway')
     await page.close()
+    await checkRecovery(browser,'https://'+domain,deliver)
   }
 }finally{await browser.close()}
