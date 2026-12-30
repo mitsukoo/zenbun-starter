@@ -43,6 +43,10 @@ function preview() {
     }
     return true
   }
+  // The terminal sends Ctrl+C to both processes. Let Wrangler exit before
+  // cleaning its temporary R2 storage, including on Windows.
+  const interrupted = () => {}
+  process.on('SIGINT', interrupted)
   try {
     // Recreate only local bindings. Never inherit a remote flag or a custom build.
     cpSync(join(source, 'site'), join(dir, 'site'), { recursive: true })
@@ -63,9 +67,12 @@ function preview() {
         '--file', path, '--local', '--persist-to', state)) return
     }
     console.log('ローカル版を起動します。終了は Ctrl + C です。')
+    console.log('起動後に http://127.0.0.1:' + port + '/ を開きます。')
     run('pages', 'dev', 'site', '--config', 'wrangler.json', '--config', 'limit.json',
-      '--ip', '127.0.0.1', '--port', port, '--persist-to', state, '--no-show-interactive-dev-session')
+      '--ip', '127.0.0.1', '--port', port, '--persist-to', state,
+      '--log-level', 'warn', '--no-show-interactive-dev-session')
   } finally {
+    process.off('SIGINT', interrupted)
     rmSync(dir, { recursive: true, force: true, maxRetries: 4 })
   }
 }
