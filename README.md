@@ -2,14 +2,20 @@
 
 自分の原稿から、日本語の部分一致検索と読書画面を備えた静的サイトを作れます。編集用のSQLiteと管理画面は自分のPCで使い、読者には静的な本文と索引を配信します。
 
-**v1.0.1**　[構築・運用マニュアル](https://mitsukoo.github.io/zenbun-manual/)　[小さな実習サイト](https://mitsukoo.github.io/zenbun-manual/example/site/)　[実証サイト・AWS](https://zenbun.kbdb.dev/)　[実証サイト・Cloudflare](https://zenbun2.kbdb.dev/)
+**v1.0.2**　[構築・運用マニュアル](https://mitsukoo.github.io/zenbun-manual/)　[小さな実習サイト](https://mitsukoo.github.io/zenbun-manual/example/site/)　[実証サイト・AWS](https://zenbun.kbdb.dev/)　[実証サイト・Cloudflare](https://zenbun2.kbdb.dev/)
+
+## 使うPCを選ぶ
+
+- [Macの手順](https://mitsukoo.github.io/zenbun-manual/#start)ではターミナルを使います。
+- [Windows 11の手順](https://mitsukoo.github.io/zenbun-manual/windows.html)ではPowerShell 7と `npm.cmd` を使います。
+- 初回の検索ができたら、[AWS・Cloudflareの公開設定例](https://mitsukoo.github.io/zenbun-manual/settings.html)と[確認済みの範囲](https://mitsukoo.github.io/zenbun-manual/verification.html)を読んでください。
 
 ## 初めて動かす
 
-macOS、Node.js 22.23.5、npm 10.9.9で検証しました。Node.js 22.16以降の22系、または24 LTSを使ってください。新しい作業フォルダーを使います。ローカルの試用にクラウド契約は不要です。
+MacではNode.js 22.23.5、GitHub ActionsのWindowsとUbuntuではNode.js 24で動作確認しました。Node.js 22.19以降の22系、または24 LTSを使ってください。新しい作業フォルダーを使います。ローカルの試用にクラウド契約は不要です。
 
 ```sh
-git clone --branch v1.0.1 --depth 1 https://github.com/mitsukoo/zenbun-starter.git my-library
+git clone --branch v1.0.2 --depth 1 https://github.com/mitsukoo/zenbun-starter.git my-library
 cd my-library
 npm ci
 npm run admin:init
@@ -33,6 +39,8 @@ npm run admin:export -- deploy/publish.example.json
 
 これは静的プレビュー生成後に初回配信用ファイルをローカルへ書き出す試験です。AWSは小さな文庫でも約10万の索引ファイルを生成します。空き容量を十分に確保してください。試験出力は本番に使わず、同じ版での再出力時は試験分を別の場所へ移します。実際の転送・DNS設定は別の作業です。データフォルダー全体やプレビューZIP、管理室を一般に公開しないでください。
 
+クラウドへのログイン不要で試せるのは、AWS初回配信用ファイルの照合と、CloudflareのローカルR2・Pages・制限Workerの起動です。[Macで試す](https://mitsukoo.github.io/zenbun-manual/hosting.html#practice) ・ [Windowsで試す](https://mitsukoo.github.io/zenbun-manual/windows.html#local)
+
 AWSの初回はTerraformの初期関数に対応する節単位の配信です。初回版を設置し、管理室で作品を変更して最初に再公開すると、複数節をまとめた読書用ページが有効になります。Cloudflareでは初回からPages Functionsが必要な節をまとめます。新設環境での公開には各自の設定・料金の確認が必要です。
 
 ## 開発者向けの確認
@@ -43,7 +51,7 @@ npm run admin:check
 npm test
 ```
 
-一部の実証用大規模テストは専用データを必要とするので、通常はスキップします。公開版を作るには管理室の静的プレビュー機能を使用します。管理室をインターネットに公開しないでください。
+通常のテストでは専用データを使う項目をスキップします。[初回構築試験](.github/workflows/first-install.yml)は空の環境でサンプルの生成、両版の書き出し、模擬配信によるブラウザ検索、Wranglerの起動、AWSの初回ファイルの事前検査を実行します。クラウドの認証情報は使用しません。公開版を作るには管理室の静的プレビュー機能を使用します。管理室をインターネットに公開しないでください。
 
 ## 利用条件
 
