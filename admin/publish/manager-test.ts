@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {existsSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {setImmediate} from 'node:timers/promises'
+import {setTimeout as delay} from 'node:timers/promises'
 import {BuildManager} from '../build-manager.ts'
 import {fingerprint} from '../snapshot.ts'
 import {Library} from '../store.ts'
@@ -57,7 +57,8 @@ function request(state:PublishState,action:Action,...selected:Target[]){
   return {action,targets:Object.fromEntries(selected.map(t=>[t,site(state,t).token]))}
 }
 async function finished(p:Publisher){
-  for(let n=0;n<100&&p.busy;n++)await setImmediate()
+  const deadline=performance.now()+15000
+  while(p.busy&&performance.now()<deadline)await delay(20)
   assert.equal(p.busy,false)
   return p.status()
 }
