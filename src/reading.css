@@ -1,0 +1,4 @@
+#text mark.reading-hit{color:#153f31;background:#ffd888;box-shadow:inset 0 -2px #a95a24;border-radius:2px}
+.progress span{font-variant-numeric:tabular-nums;white-space:nowrap}
+article[data-reading="ready"]+nav a{padding:10px 0}
+article[data-reading="ready"]+nav{padding-block:12px}

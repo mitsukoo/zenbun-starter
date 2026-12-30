@@ -1,0 +1,25 @@
+{
+  "canonical": "library.example.org",
+  "aws": {
+    "domain": "library.example.org",
+    "account": "000000000000",
+    "region": "ap-northeast-1",
+    "bucket": "example-library-000000000000",
+    "distribution": "EXAMPLE12345",
+    "functionName": "example-library-paths",
+    "profile": "library-publish",
+    "configFile": "sessions/aws/config",
+    "loginDir": "sessions/aws/login",
+    "concurrency": 32
+  },
+  "cloudflare": {
+    "domain": "library-cf.example.org",
+    "account": "00000000000000000000000000000000",
+    "project": "example-library",
+    "branch": "main",
+    "bucket": "example-library-private",
+    "limiter": "example-library-limit",
+    "wrangler": "tools/node_modules/.bin/wrangler",
+    "configHome": "sessions/cloudflare"
+  }
+}

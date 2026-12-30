@@ -1,0 +1,160 @@
+/* Shared typography for the two public editions, on the search and reading pages. */
+header:has(.edition), .site-header.publication .bar{height:auto;min-height:90px}
+header .edition{--offset:60px;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 0;min-width:0}
+header .edition a.brand{display:flex;align-items:center;font:600 25px/1.28 "Hiragino Mincho ProN","Yu Mincho",YuMincho,serif;letter-spacing:.035em;color:#163e32;white-space:nowrap;gap:0;padding-left:var(--offset);text-decoration:none}
+.edition a.brand img{position:absolute;left:0;top:50%;transform:translateY(-50%);width:46px;height:auto}
+.edition a.brand small{color:#416853;letter-spacing:.025em;font-size:.67em}
+.edition button.estimate{cursor:pointer;display:inline-flex;align-items:center;justify-content:flex-start;gap:0;padding:0;margin:0 0 0 var(--offset);height:24px;background:none;border:0;font:400 13px/1.4 -apple-system,BlinkMacSystemFont,"Hiragino Sans",Meiryo,sans-serif;letter-spacing:.01em;color:#4c6255;white-space:nowrap}
+.fee-visits{margin-right:.68em}
+.fee-visits span{font-size:.91em;display:inline-block;border:1px solid #afc3b6;border-radius:4px;padding:0 .36em;margin-right:.6em;color:#345843}
+.fee-amounts{display:inline-flex;align-items:baseline;padding-left:.8em;border-left:1px solid #b7c7b8;gap:.36em}
+.fee-amounts i{align-self:center}
+.estimate{font-variant-numeric:tabular-nums}
+.estimate b{font-size:1.16em;letter-spacing:.035em;color:#18533d;margin-right:0}
+.estimate i{display:inline-grid;place-items:center;height:1.22em;width:1.22em;border-radius:50%;border:1px solid currentColor;font:600 12px/1 Georgia,serif}
+.estimate:hover b,.estimate:focus-visible b{text-decoration:underline;text-underline-offset:3px}
+.estimate:hover i{color:white;background:#275340;border-color:#275340}
+/* One reading surface for the delivery path, prices and safeguards. */
+.cost-note{
+ --inset:clamp(14px,4.3vw,26px);--path-bg:#edf2e8;
+ color:#23392e;background:#fffdf6;width:min(580px,94vw);padding:0;
+ border:1px solid #d2d6c7;border-radius:15px;max-height:93vh;max-height:93dvh;
+ box-shadow:0 20px 80px #13271e29;overflow:auto;overscroll-behavior:contain;
+ font:400 14px/1.65 -apple-system,BlinkMacSystemFont,"Hiragino Sans",Meiryo,sans-serif;
+}
+.cost-note::backdrop{background:#0d281db8}
+.cost-note .cost-heading{display:grid;grid-template-columns:1fr 44px;align-items:center;padding:6px var(--inset) 0;position:sticky;z-index:1;top:0;background:#fffdf6}
+.cost-note h2{display:block;font:600 clamp(18px,5.3vw,23px)/1.5 "Hiragino Mincho ProN","Yu Mincho",serif;letter-spacing:.04em;color:#184b36;margin:0}
+.cost-note button{cursor:pointer;border:0;background:none;color:#244e3d;padding:0;min-height:44px}
+.cost-note .cost-close{font:26px/1 sans-serif;width:44px;border-radius:50%;margin-left:8px}
+.cost-note button:hover{background:#eff0e6}
+.cost-note :focus-visible{outline:2px solid #965229;outline-offset:-2px}
+.cost-note h2[tabindex="-1"]{outline:none}
+.cost-note h3{font:600 15px/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;color:#244e3d;margin:14px 0 0}
+.cost-note p{font:inherit;margin:9px 0 0;text-align:left}
+.cost-note a{color:#20583f;text-underline-offset:3px}
+.manual-link{flex-basis:100%;margin:0}
+.manual-link a{display:inline-block;padding:6px 0;color:#17513e;font-weight:600;font-size:14px;text-underline-offset:4px;text-decoration:underline;text-decoration-color:#7e9e88}
+.manual-link a:hover,.manual-link a:focus-visible{text-decoration-color:currentColor}
+.manual-link span{display:inline-block;font-size:13px}
+.cost-note .delivery-path{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:0;padding:12px 0 10px;background:var(--path-bg);border-radius:10px;color:#174e3b}
+.delivery-path li{display:flex;flex-direction:column;position:relative;align-items:center;line-height:1.45;text-align:center}
+.delivery-path b{font-size:clamp(12px,3.6vw,15px);margin-top:5px}
+.delivery-path span{font-size:12px;color:#486453}
+.delivery-path li+li::before,.delivery-path li+li::after{content:"";position:absolute;top:16px;border-color:#6c8b74;border-style:solid}
+.delivery-path li+li::before{width:32%;left:-16%;border-width:1.5px 0 0}
+.delivery-path li+li::after{width:6px;height:6px;left:16%;border-width:1.5px 1.5px 0 0;transform:translate(-100%,-42%) rotate(45deg)}
+.cost-note .delivery-intent{color:#42594a;font-size:13px;line-height:1.6;margin:10px 0 0}
+.cost-tabs{grid-column:1/-1;display:flex;border-bottom:1px solid #c6d1c3}
+.cost-note .cost-tabs button{flex:1;font:600 clamp(12px,3.6vw,14px)/1.6 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;color:#57695e;letter-spacing:.03em}
+.cost-note .cost-tabs [aria-selected=true]{color:#104e39;box-shadow:inset 0 -3px #1a5942}
+/* Keep the tabs in place without stretching the shorter price panel. */
+.cost-note{margin:max(3.5vh,(100vh - 850px)/2) auto auto;margin:max(3.5dvh,(100dvh - 850px)/2) auto auto}
+.cost-note .cost-panels{padding:12px var(--inset) 16px}
+.cost-note [role=tabpanel]{display:flex;flex-direction:column;scroll-margin-top:105px}
+.cost-note [role=tabpanel][hidden]{display:none}
+.cost-note #price-panel>p{margin-top:14px}
+.cost-note .publish-fit{margin-top:13px;border-left:3px solid #72937a;padding-left:11px}
+.cost-note .publish-fit h3{margin:0}
+.cost-note .publish-fit p{font-size:13px}
+.cost-note .publish-steps{list-style:none;counter-reset:step;padding:0;margin:16px 0 0;display:grid;flex:1}
+.publish-steps li{position:relative;counter-increment:step;padding:0 0 14px 35px}
+.publish-steps li::before{content:counter(step);position:absolute;left:0;top:0;width:24px;height:24px;text-align:center;border-radius:50%;background:#215641;color:white;font:600 14px/24px Georgia,serif}
+.publish-steps li:not(:last-child)::after{content:"";position:absolute;top:28px;bottom:4px;left:11.5px;border-left:1px solid #b6cab9}
+.cost-note .publish-steps h3,.cost-note .publish-plan h3{margin:0}
+.cost-note .publish-plan{padding:10px 12px;background:#f8f1e2;border-radius:9px}
+.cost-note .publish-plan h3{display:flex;align-items:center;flex-wrap:wrap;gap:4px 9px;color:#644623}
+.cost-note .publish-plan span{padding:1px 7px;border:1px solid #c6ac84;border-radius:20px;font-size:11px}
+.cost-note .publish-plan p{font-size:13px;line-height:1.7;color:#614f38}
+.cost-note .retry-note{margin:10px 0 0;padding:9px 12px;background:#f4f5ed;border:1px solid #dce3d4;border-radius:9px}
+.cost-note .price-lead{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
+.cost-note .price-lead h3{margin:0;font-size:clamp(14px,4vw,17px)}
+.cost-note .reading-delivery{background:var(--path-bg);border-radius:10px;padding:12px 14px;margin-top:14px}
+.cost-note .reading-delivery h3{margin:0;color:#164f3c}
+.cost-note .reading-delivery p{margin:5px 0 9px;font-size:13px}
+.reading-delivery>div{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:1px 12px;border-top:1px solid #ccd8c9;padding-top:6px;font-size:13px;color:#42594a;font-variant-numeric:tabular-nums}
+.reading-delivery>div b{color:#104e39;font-size:16px}
+.cost-note button.compare-jump{display:inline-block;font-weight:550;min-height:36px;text-decoration:underline;text-underline-offset:4px;font-size:13px}
+.cost-note #price-panel>.price-assumptions{margin-top:3px;color:#4d6055;font-size:13px}
+.cost-note .monthly{width:100%;border-spacing:0;border-collapse:separate;font-size:14px;line-height:1.5;margin-top:14px;font-variant-numeric:tabular-nums;outline-offset:2px}
+.cost-note .monthly caption{font-size:17px;font-weight:600;text-align:left;color:#184b36;padding:8px 0}
+.monthly td,.monthly th{border-bottom:1px solid #dee3d7;padding:8px 9px;text-align:right;white-space:nowrap;vertical-align:middle;font-weight:400}
+.monthly th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere}
+.monthly thead th{background:#edf2e8;color:#365c48;font-size:13px;font-weight:600}
+.monthly thead th:first-child{border-radius:7px 0 0}
+.monthly thead th:last-child{border-radius:0 7px 0 0}
+.monthly tfoot :is(th,td){background:#17513e;color:#fffef9;font-weight:600;border-bottom:0}
+.monthly tfoot th{border-radius:0 0 0 7px}
+.monthly tfoot td:last-child{border-radius:0 0 7px}
+.monthly small{display:block;font-size:12px;color:#8c4b1f}
+.monthly .featured :is(th,td){font-weight:600;color:#124b39;background:#f2f5ed}
+.cost-note .rate-sources{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:15px;font-size:13px}
+.cost-note .route-heading{margin:18px 0 10px}
+.cost-note .route-heading+div{padding-bottom:6px}
+@media(max-width:480px){
+ .cost-note .monthly{font-size:13px}
+ .monthly thead th{font-size:12px}
+ .monthly th,.monthly td{padding:7px 5px}
+ .cost-note button.compare-jump{font-size:12px}
+ .cost-note #plan-comparison thead th:last-child{max-width:8em;white-space:normal;text-wrap:balance}
+ #plan-comparison thead th span{white-space:nowrap}
+}
+.cost-note .cost-model,.cost-note .scope{font-size:12px;color:#536557;line-height:1.6}
+.cost-note .scope{margin-top:12px;padding-top:9px;border-top:1px solid #d4dacb}
+.cost-note .retry-note{margin-top:14px}
+.cost-note .retry-note b{display:block;color:#244e3d}
+.cost-note .index-guide h3{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 7px}
+.index-guide h3 span{padding:2px 9px;border-radius:5px;background:#20533f;color:#fffef6;font-size:12px;letter-spacing:.05em}
+.cost-note .index-example{
+ display:grid;grid-template-columns:1fr clamp(25px,8vw,40px) 1.45fr;align-items:center;
+ background:#f7f4e9;border:1px solid #dedcca;border-radius:10px;
+ padding:12px clamp(8px,3.1vw,20px) 10px;margin:10px 0 0;row-gap:9px;
+}
+.index-example>div{display:grid;gap:5px;justify-items:center;align-items:center;font-size:clamp(12px,3.55vw,15px)}
+.index-example b{font-size:clamp(11px,3.1vw,13px);color:#526250;font-weight:600}
+.index-example span{line-height:1.85;white-space:nowrap}
+.index-example em{font-style:normal;color:#114233;background:#cce4d5;border-radius:4px;padding:2px}
+.index-example em.bird{color:#794015;background:#f6dcb2}
+.index-orders span{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-weight:550;letter-spacing:.025em}
+.index-example svg{width:100%;color:#748369;align-self:center;margin-top:24px}
+.index-example figcaption{grid-column:1/-1;border-top:1px solid #dbdaca;padding-top:8px;text-align:center;color:#544a35;font-size:13px;line-height:1.55;text-wrap:balance}
+.cost-note #safety-panel .delivery-path{margin-top:6px}
+@media(max-width:365px){
+ .index-example .index-orders span{letter-spacing:0}
+ .index-example em{padding-inline:1px}
+ .index-example figcaption{font-size:12px}
+}
+header:has(>.edition){padding-block:0}
+@media(max-width:1030px){
+ .publication .bar nav{gap:9px}
+ .publication .bar nav button{width:38px;height:44px}
+ .publication .bar nav button span{display:none}
+ header .edition{--offset:47px}
+ header .edition a.brand{font-size:21px}
+ .edition a.brand img{width:37px}
+}
+@media(max-width:600px){
+ header:has(.edition),.site-header.publication .bar{min-height:0}
+ header:has(>.edition),.site-header.publication .bar{position:relative;width:100%;padding:0 4%;margin:0;gap:0}
+ header .edition{--offset:37px;gap:7px;padding:12px 0 10px}
+ header .edition a.brand{font-size:clamp(14.5px,4.55vw,21px);letter-spacing:0}
+ .edition a.brand small{font-size:.69em;letter-spacing:0}
+ .edition a.brand img{width:28px;top:10px;transform:none}
+ .edition button.estimate{margin:0;font-size:clamp(11px,3.2vw,13px);letter-spacing:0}
+ .edition .estimate i{font-size:11px}
+ .estimate b{letter-spacing:0}
+ .publication .bar nav,header:has(>.edition) #return{position:absolute;right:3%;bottom:3px;gap:0}
+ .publication .bar nav button{width:35px;height:40px}
+ header:has(>.edition) #return{font-size:12px;line-height:40px}
+}
+@media(max-width:780px){
+ .edition button.estimate{display:flex;flex-direction:column;align-items:flex-start;gap:3px;height:auto}
+ .estimate .fee-visits{margin:0}
+ .estimate .fee-amounts{padding:0;border:0}
+}
+@media(max-width:365px){
+ header .edition{--offset:30px}
+ .edition a.brand img{width:24px;top:10px}
+ .publication .bar nav button{width:32px}
+ header:has(>.edition) #return{font-size:11px}
+}

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f9f7ef">
+  <meta name="description" content="青空文庫の日本文学を本文から探せる、静的全文検索の実験文庫。">
+  <script>
+      import(/* @vite-ignore */ '/ngram/engine.js').then(m => m.prepare()).catch(() => {})
+  </script>
+  <link rel="icon" href="/mark.svg">
+  <link rel="preload" as="image" href="/valley.webp">
+  <title>言の葉文庫 ｜ 保護重視版</title>
+</head>
+<body>
+  <div id="app"></div>
+  <noscript>検索にはJavaScriptが必要です。<a href="/texts/000/000001.html">最初の作品を読む</a></noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

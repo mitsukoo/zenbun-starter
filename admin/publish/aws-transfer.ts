@@ -1,0 +1,167 @@
+// Only the staged allowlist is public. Never sync a project directory or overwrite previous objects.
+import { createHash } from 'node:crypto'
+import { lstatSync,readdirSync,readFileSync } from 'node:fs'
+import { join,extname } from 'node:path'
+import { check,publicFiles,prefixOf,uiPrefix,uiFiles,groupPrefix,groupFiles,type Gate } from './aws-gate.ts'
+import type { AwsConfig, Progress, Release } from './contract.ts'
+
+const types:Record<string,string>={
+  '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
+  '.html':'text/html; charset=utf-8','.json':'application/json; charset=utf-8',
+  '.ngz':'application/octet-stream','.svg':'image/svg+xml',
+  '.txt':'text/plain; charset=utf-8','.xml':'application/xml; charset=utf-8','.webp':'image/webp',
+}
+function metadata(key:string){
+  return {ContentType:types[extname(key)],ServerSideEncryption:'AES256',
+    CacheControl:'public, max-age=0, s-maxage='+(key==='index.html'?60:86400)}
+}
+type Input=Record<string,unknown>
+type ObjectInfo={Size?:number,ETag?:string,Key?:string}
+export type Storage={
+  getPublicAccessBlock(p:Input):Promise<{PublicAccessBlockConfiguration?:Record<string,boolean>}>
+  listObjectsV2(p:Input):Promise<{Contents?:ObjectInfo[],IsTruncated?:boolean,NextContinuationToken?:string}>
+  putObject(p:Input):Promise<{ETag?:string}>
+  headObject(p:Input):Promise<ObjectInfo&Input>
+  destroy():void
+}
+type Item={size:number,etag:string}
+function digest(data:Buffer){
+  // Match the ETag returned by S3 for a single AES256 PUT. No multipart objects.
+  return '"'+createHash('md5').update(data).digest('hex')+'"'
+}
+const target=(c:AwsConfig)=>({Bucket:c.bucket,ExpectedBucketOwner:c.account})
+async function checkPrivate(client:Storage,c:AwsConfig){
+  const block=(await client.getPublicAccessBlock(target(c))).PublicAccessBlockConfiguration
+  check(block?.BlockPublicAcls&&block.BlockPublicPolicy&&block.IgnorePublicAcls&&block.RestrictPublicBuckets,
+    'S3 の公開ブロック設定を確認してください。')
+}
+function manifest(release:Release,uiOnly:boolean) {
+  check(lstatSync(release.dir).isDirectory(),'配信用ディレクトリがありません。')
+  if(uiOnly){
+    const files=new Map<string,Item>()
+    check(lstatSync(join(release.dir,'assets')).isDirectory()&&/^[\w-]+\.js$/.test(release.js)&&
+      /^[\w-]+\.css$/.test(release.css),'配信用の画面ファイル名が不正です。')
+    for(const key of uiFiles(release)){
+      const path=join(release.dir,key)
+      check(lstatSync(path).isFile(),'画面ファイルが通常のファイルではありません。')
+      const data=readFileSync(path)
+      check(data.length,'画面ファイルが空です。')
+      files.set(key,{size:data.length,etag:digest(data)})
+    }
+    return files
+  }
+  return scan(release.dir,publicFiles(release),!!release.groups)
+}
+function scan(dir:string,keys:Iterable<string>,separatePages=false){
+  check(lstatSync(dir).isDirectory(),'配信用ディレクトリがありません。')
+  const files=new Map<string,Item>(),remaining=new Set(keys)
+  function walk(prefix:string){
+    for(const item of readdirSync(join(dir,prefix),{withFileTypes:true})){
+      const key=prefix+item.name
+      if(separatePages&&key==='pages'&&item.isDirectory())continue
+      if(item.isDirectory())walk(key+'/')
+      else {
+        check(item.isFile() && remaining.delete(key),'許可していない配信ファイルです。')
+        const data=readFileSync(join(dir,key))
+        if(key.endsWith('.html'))check(data.length,'配信用のHTMLが空です。')
+        files.set(key,{size:data.length,etag:digest(data)})
+      }
+    }
+  }
+  walk('')
+  check(remaining.size===0,'配信ファイルが欠けています。')
+  return files
+}
+
+async function inventory(client:Storage,c:AwsConfig,prefix:string,remaining:Set<string>,expected?:Map<string,Item>){
+  let token:string|undefined
+  do {
+    const page=await client.listObjectsV2({...target(c),Prefix:prefix,ContinuationToken:token})
+    for(const obj of page.Contents??[]){
+      check(obj.Key?.startsWith(prefix),'S3 の配信先が異なります。')
+      const key=obj.Key!.slice(prefix.length)
+      if(!prefix&&key.startsWith('releases/'))continue // pre-admin root release
+      const item=expected?.get(key)
+      check(remaining.delete(key)&&(!expected||(item?.size===obj.Size&&item?.etag===obj.ETag)),
+        '同じ版の S3 オブジェクトが配信原稿と異なります。')
+    }
+    token=page.NextContinuationToken
+    check(!page.IsTruncated||token,'S3 一覧の確認が完了しませんでした。')
+  }while(token)
+}
+
+export async function transfer(client:Storage,c:AwsConfig,r:Release,log:Progress,uiOnly=false){
+  const concurrency=c.concurrency??96
+  check(Number.isInteger(concurrency)&&concurrency>=1&&concurrency<=160,'S3 の同時送信数を確認してください。')
+  await checkPrivate(client,c)
+  log(uiOnly?'AWS 公開画面と読書ページを照合中':'AWS 公開ファイルを照合中')
+  const files=manifest(r,uiOnly),prefix=uiOnly?uiPrefix(r.id):prefixOf(r.id)
+  // Reading pages have their own immutable version, shared by all UI revisions
+  // of the same grouping. Validate all local files before sending either set.
+  if(r.groups){
+    const pages=join(r.dir,'pages')
+    const grouped=scan(pages,groupFiles(r))
+    log('読書ページを確認中　'+grouped.size.toLocaleString('ja-JP')+' ファイル')
+    await upload(client,c,pages,groupPrefix(r),grouped,log,concurrency)
+  }
+  await upload(client,c,r.dir,prefix,files,log,concurrency)
+}
+async function upload(client:Storage,c:AwsConfig,dir:string,prefix:string,files:Map<string,Item>,log:Progress,concurrency:number){
+  const missing=new Set(files.keys())
+  await inventory(client,c,prefix,missing,files)
+  let done=files.size-missing.size,failed:unknown
+  const report=()=>log('S3 に保存中　'+done.toLocaleString('ja-JP')+' / '+files.size.toLocaleString('ja-JP')+' ファイル')
+  report()
+  const tasks=missing.values()
+  let next=Date.now()+3000
+  async function worker(){
+    while(!failed){
+      const task=tasks.next()
+      if(task.done)return
+      const key=task.value,item=files.get(key)!
+      try{
+        const body=readFileSync(join(dir,key))
+        const result=await client.putObject({...target(c),Key:prefix+key,...metadata(key),Body:body,IfNoneMatch:'*',
+          ContentMD5:Buffer.from(item.etag.slice(1,-1),'hex').toString('base64')})
+        check(result.ETag===item.etag,'S3 転送結果が一致しません。')
+        done++
+        if(Date.now()>=next){report();next=Date.now()+3000}
+      }catch(e){failed=e||Error('S3 転送に失敗しました。')}
+    }
+  }
+  await Promise.all(Array.from({length:concurrency},worker))
+  if(failed)throw failed
+  log('S3 の全ファイル名・サイズ・ETag を照合中')
+  const absent=new Set(files.keys())
+  await inventory(client,c,prefix,absent,files)
+  check(!absent.size,'S3 の配信ファイルに不足があります。')
+  const groups=new Set<string>()
+  const samples:Array<string>=[]
+  for(const key of files.keys()){
+    const group=key.endsWith('.ngz')?key.split('/')[2]:/^\d{6}\.html$/.test(key)?'pages':key.split('/')[0]+extname(key)
+    if(!groups.has(group)){groups.add(group);samples.push(key)}
+  }
+  await Promise.all(samples.map(async key=>{
+    const meta=await client.headObject({...target(c),Key:prefix+key})
+    check(!meta.ContentEncoding&&Object.entries(metadata(key)).every(([k,v])=>meta[k]===v)&&
+      meta.ETag===files.get(key)?.etag,'S3 の配信形式が正しくありません。')
+  }))
+}
+
+export async function verifyRetained(client:Storage,c:AwsConfig,r:Gate){
+  await checkPrivate(client,c)
+  if(r.groups){
+    const pages=new Set(groupFiles(r))
+    await inventory(client,c,groupPrefix(r),pages)
+    check(pages.size===0,'復元先の読書ページが S3 に揃っていません。')
+  }
+  if(r.dataId!==undefined){
+    check(/^[\da-f]{24}$/.test(r.dataId),'復元するデータの版番号が不正です。')
+    const ui=new Set(uiFiles(r))
+    await inventory(client,c,uiPrefix(r.id),ui)
+    check(ui.size===0,'復元先の画面が S3 に揃っていません。')
+  }
+  const remaining=new Set(publicFiles(r))
+  await inventory(client,c,prefixOf(r.dataId??r.id),remaining)
+  check(remaining.size===0,'復元先のファイルが S3 に揃っていません。')
+}

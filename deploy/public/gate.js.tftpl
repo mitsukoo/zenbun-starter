@@ -1,0 +1,29 @@
+// Reject requests outside the published static archive before cache lookup.
+function deny(status) {
+    return {
+        statusCode: status,
+        statusDescription: status === 403 ? "Forbidden" : "Not Found",
+        headers: {
+            "cache-control": { value: "no-store" },
+            "x-robots-tag": { value: "noindex" },
+            "x-content-type-options": { value: "nosniff" }
+        }
+    };
+}
+function handler(event) {
+    var r = event.request;
+    var host = r.headers.host;
+    if (!host || host.value.toLowerCase() !== '${domain}' ||
+        (r.method !== 'GET' && r.method !== 'HEAD')) return deny(403);
+    var u = r.uri;
+    if (u === '/') {
+        r.uri = '/index.html';
+        return r;
+    }
+    if (/^\/(index\.html|catalog\.json|books\.json|reader\.(js|css)|robots\.txt|sitemap\.xml|mark\.svg|(kappa|kokoro|koya|tono|valley)\.webp|ngram\/engine\.js)$/.test(u)) return r;
+    if (u === '/assets/${js}' || u === '/assets/${css}') return r;
+    var m = /^\/texts\/(\d{3})\/(\d{6})\.html$/.exec(u);
+    if (m && m[1] === m[2].slice(0,3) && +m[2] > 0 && +m[2] <= ${total}) return r;
+    if (/^\/ngram\/${version}\/(filters\/author|uni\/[0-3][a-f0-9]{2}|bi\/[0-7][a-f0-9]{3}|joins\/[a-f0-9]{4}|routes\/[a-f0-9]{3})\.ngz$/.test(u)) return r;
+    return deny(404);
+}
