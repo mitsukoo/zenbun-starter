@@ -7,7 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {BuildManager} from '../build-manager.ts'
 import {fingerprint} from '../snapshot.ts'
 import {Library} from '../store.ts'
-import type {Action,PublishConfig,PublishState,Target} from './contract.ts'
+import type {Action,PublishMode,PublishConfig,PublishState,Target} from './contract.ts'
 import {Publisher,type Execute} from './manager.ts'
 
 const book={title:'刊行前',author:'編集部',sourceUrl:'',body:'初版だけの本文。'}
@@ -40,6 +40,7 @@ function fixture(t:TestContext,run:Execute){
   function build(){
     const works=library.list().filter(w=>!w.deleted)
     status.info={
+      programVersion:'1.1.0',programId:'abc123',indexDigest:'stable',
       fingerprint:fingerprint(library.db),builtAt:new Date().toISOString(),version:'p2-0123456789abcdef',
       works:works.length,authors:1,articles:works.reduce((n,w)=>n+w.parts,0),
       characters:works.reduce((n,w)=>n+w.chars,0),files:1,indexFiles:0,indexBytes:0,
@@ -171,30 +172,80 @@ test('a failed check after switch survives restart and permits rollback without 
   assert.deepEqual(f.library.get(f.added.id),f.added)
 })
 
-test('a trusted screen-only release keeps the previous collection available',async t=>{
-  let n=0
+function deploy(state:PublishState,mode:PublishMode,t:Target='aws'){
+  return {action:'deploy',mode,targets:{[t]:site(state,t).modeTokens[mode]}}
+}
+
+test('deploy modes are bound to review, works and index compatibility',async t=>{
+  let calls=0
   const f=fixture(t,async(job,emit)=>{
-    emit({step:'current',remote:{key:'release-'+n,state:'verified'}})
-    emit({step:'switch',remote:{key:'release-'+(++n),state:'verified'}})
-    emit({step:'done',message:'公開を確認しました。'})
+    emit({step:'current',remote:{key:'site'+calls,state:'previous'}})
+    emit({step:'switch',remote:{key:'site'+(++calls),state:'previous'}})
+    emit({step:'done',message:'確認しました。'})
   })
-  const p=f.open()
-  assert.throws(()=>p.begin(request(p.status(),'deploy','aws'),true),{status:409})
-  p.begin(request(p.status(),'deploy','aws'))
-  const old=await finished(p)
-  const deploy=request(old,'deploy','aws')
-  assert.throws(()=>p.begin({...deploy,uiOnly:true}),{status:409})
-  p.begin(deploy,true)
-  const updated=await finished(p)
-  assert.equal(updated.records[0].uiOnly,true)
-  assert.equal(updated.records[0].status,'success')
-  assert.deepEqual(site(updated,'aws').previous,site(old,'aws').previous)
-  assert.deepEqual(site(updated,'aws').current,site(old,'aws').current)
-  const journal=JSON.parse(f.journal())
-  assert.equal(journal.sites.aws.current.remote.key,'release-2')
-  assert.equal(journal.sites.aws.current.remote.prior.key,'release-1')
-  assert.equal(journal.sites.aws.previous.remote.key,'release-0')
-  f.library.save({...book,title:'未公開の更新'},f.id,2)
+  const p=f.open(),state=p.status()
+  assert.throws(()=>p.begin(deploy(state,'program')),{status:409})
+  assert.throws(()=>p.begin({...deploy(state,'works'),mode:'full'}),{status:409})
+  assert.throws(()=>p.begin({...deploy(state,'works'),mode:'other'}),{status:400})
+  assert.throws(()=>p.begin({...deploy(state,'works'),uiOnly:true}),{status:400})
+  assert.throws(()=>p.begin({...request(state,'verify','aws'),mode:'full'}),{status:400})
+  assert.equal(calls,0)
+  p.begin(deploy(state,'works'))
+  const first=await finished(p)
+  assert.throws(()=>p.begin(deploy(first,'works')),{status:409})
+  f.status.info!.programId='new-js'
+  assert.throws(()=>p.begin(deploy(first,'program')),{status:409})
+  f.status.info!.indexDigest='incompatible'
+  const revised=p.status()
+  assert.match(site(revised,'aws').programBlocked!,/全体の再構築/)
+  assert.throws(()=>p.begin(deploy(revised,'program')),{status:409})
+  p.begin(deploy(revised,'full'))
+  const fresh=await finished(p)
+  assert.equal(fresh.records[0].mode,'full')
+  assert.equal(fresh.records[0].changes.length,0)
+  assert.equal(site(fresh,'aws').programBlocked,undefined)
+  assert.equal(site(fresh,'aws').previous?.programId,'abc123')
+  assert.equal(site(fresh,'aws').current?.programId,'new-js')
+  assert.equal(calls,2)
+})
+
+for(const target of ['aws','cloudflare'] as const)
+test(target+' can roll back an unchanged library to its immediate previous program after a failed check',async t=>{
+  let live='original'
+  const f=fixture(t,async(job,emit)=>{
+    assert.equal(job.current.remote?.key??'original',live)
+    emit({step:'current',remote:{key:live,state:live},shellHash:'shell-'+live})
+    const rollback=job.record.action==='rollback'
+    if(rollback)assert.equal(job.next.shellHash,'shell-v2')
+    live=rollback?job.next.remote!.key:job.next.snap.summary.programId!
+    emit({step:'switch',remote:{key:live,state:live},shellHash:'shell-'+live})
+    if(live==='v3')throw Error('動作確認エラー')
+    emit({step:'done',message:'確認しました。'})
+  })
+  const p=f.open(),history=f.library.history(f.id)
+  p.begin(deploy(p.status(),'works',target))
+  await finished(p)
+  for(const id of ['v2','v3']){
+    f.status.info!.programId=id
+    p.begin(deploy(p.status(),'program',target))
+    const result=await finished(p)
+    assert.equal(result.records[0].mode,'program')
+    assert.equal(result.records[0].switched,true)
+    assert.equal(result.records[0].status,id==='v3'?'failed':'success')
+    assert.equal(site(result,target).current?.programId,id)
+  }
+  const reopened=f.open(),before=reopened.status()
+  assert.equal(site(before,target).previous?.programId,'v2')
+  assert.deepEqual(site(before,target).rollbackChanges,[])
+  reopened.begin(request(before,'rollback',target))
+  const after=await finished(reopened)
+  assert.equal(after.records[0].status,'success')
+  assert.equal(live,'v2')
+  assert.equal(site(after,target).current?.programId,'v2')
+  assert.equal(site(after,target).previous?.programId,'v3')
+  assert.deepEqual(f.library.history(f.id),history)
+  f.library.save({...book,title:'次の下書き'},f.id,2)
   f.build()
-  assert.throws(()=>p.begin(request(p.status(),'deploy','aws'),true),{status:409})
+  assert.throws(()=>reopened.begin(deploy(reopened.status(),'program',target)),{status:409})
+  assert.equal(live,'v2')
 })

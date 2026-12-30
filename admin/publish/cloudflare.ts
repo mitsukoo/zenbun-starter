@@ -87,7 +87,7 @@ class Cloud {
   async putVerified(bytes:Buffer,digest:string,existingOnly=false){
     const path=this.bucket+'/objects/'+digest+'.bin'
     let obj=await this.request(path,'GET')
-    if(existingOnly)ensure(obj,'公開版にない本文・索引の更新が必要なため、画面更新を中止しました。')
+    if(existingOnly)ensure(obj,'非公開の本文または索引が一致しません。プログラムのみの更新を中止しました。配信先と原稿を確認し、必要なら「全体の再構築」を選んでください。')
     if(!obj){
       const ack=await this.request(path,'PUT',bytes)
       await ack?.body?.cancel()
@@ -180,11 +180,10 @@ function* packs(layout:Layout,release:Release,read:(k:string)=>Buffer){
   ensure(first===release.articles+103425,'配信用の本文と索引が不足しています。')
 }
 
-async function prepare(cloud:Pick<Cloud,'config'|'putVerified'>,r:Release,dir:string,log:Progress){
+async function prepare(cloud:Pick<Cloud,'config'|'putVerified'>,r:Release,dir:string,log:Progress,read:(key:string)=>Buffer,uiOnly=false){
   const c=cloud.config
   ensure(isAbsolute(r.dir)&&/^[a-f0-9]{24}$/.test(r.id)&&/^p2-[a-f0-9]{16}$/.test(r.version)
     && /^[\w-]+\.js$/.test(r.js)&&/^[\w-]+\.css$/.test(r.css),'配信用ファイルの識別子を確認してください。')
-  const read=source(r.dir)
   const site=join(dir,'site')
   for(const name of ['assets','ngram'])mkdirSync(join(site,name),{recursive:true,mode:0o700})
   const write=(name:string,body:string|Buffer)=>writeFileSync(join(site,name),body,{flag:'wx',mode:0o600})
@@ -203,7 +202,7 @@ async function prepare(cloud:Pick<Cloud,'config'|'putVerified'>,r:Release,dir:st
   const tables:Table[]=[]
   const queue=packs(layout,r,read)
   let count=0, stopped=false
-  log('Cloudflareの非公開R2へ本文と索引を保存・照合しています。')
+  log(uiOnly?'Cloudflareの非公開R2から本文と索引を読み取り、再利用できるか照合しています。':'Cloudflareの非公開R2へ本文と索引を保存・照合しています。')
   async function worker(){
     try{
       while(!stopped){
@@ -211,7 +210,7 @@ async function prepare(cloud:Pick<Cloud,'config'|'putVerified'>,r:Release,dir:st
         if(next.done)return
         const {data,digest,table}=next.value
         tables.push(table)
-        await cloud.putVerified(data,digest)
+        await cloud.putVerified(data,digest,uiOnly)
         if(++count%5===0)log('R2の保存内容を照合中（'+count+'個を確認済み）')
       }
     }catch(e){stopped=true;throw e}
@@ -239,7 +238,7 @@ export async function exportCloudflare(config:CloudflareConfig,r:Release,dir:str
       writeFileSync(join(dest,digest+'.bin'),data,{mode:0o600,flag:'wx'})
       stored.add(digest)
     }
-  }},r,dir,()=>{})
+  }},r,dir,()=>{},source(r.dir))
 }
 
 // A successful switch is recorded before the caller runs browser checks. Parse
@@ -266,13 +265,19 @@ async function confirm(cloud:Cloud,prior:Remote,id?:string,message?:string):Prom
 }
 
 export async function deployCloudflare(config:CloudflareConfig,release:Release,previous:Remote|null,log:Progress,uiOnly=false):Promise<Remote>{
+  return publishPages(config,release,previous,log,uiOnly,source(release.dir))
+}
+
+// The staged filesystem is read only by the outer adapter. Tests can supply the
+// same paths in memory without creating a second copy of 103,425 index files.
+export async function publishPages(config:CloudflareConfig,release:Release,previous:Remote|null,log:Progress,uiOnly:boolean,read:(key:string)=>Buffer):Promise<Remote>{
   const cloud=new Cloud(config)
   log('Cloudflareの公開先、アクセス制限設定とR2の非公開設定を確認しています。')
   const prior=cloud.remote((await cloud.current()).id)
   if(previous)cloud.matches(previous,prior)
   const dir=mkdtempSync(join(dirname(release.dir),'pages-'))
   try{
-    await prepare(uiOnly?{config,putVerified:(bytes,key)=>cloud.putVerified(bytes,key,true)}:cloud,release,dir,log)
+    await prepare(cloud,release,dir,log,read,uiOnly)
     cloud.matches(prior,cloud.remote((await cloud.current()).id))
     log('Cloudflare Pagesの本番サイトを切り替えています。')
     const message='Library release '+release.id

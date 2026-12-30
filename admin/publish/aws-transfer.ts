@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync,readdirSync,readFileSync } from 'node:fs'
 import { join,extname } from 'node:path'
+import { articleText } from '../../src/gram-excerpt.ts'
 import { check,publicFiles,prefixOf,uiPrefix,uiFiles,groupPrefix,groupFiles,type Gate } from './aws-gate.ts'
 import type { AwsConfig, Progress, Release } from './contract.ts'
 
@@ -22,6 +23,7 @@ export type Storage={
   listObjectsV2(p:Input):Promise<{Contents?:ObjectInfo[],IsTruncated?:boolean,NextContinuationToken?:string}>
   putObject(p:Input):Promise<{ETag?:string}>
   headObject(p:Input):Promise<ObjectInfo&Input>
+  getObject(p:Input):Promise<{Body?:{transformToByteArray():Promise<Uint8Array>}}>
   destroy():void
 }
 type Item={size:number,etag:string}
@@ -39,7 +41,7 @@ function manifest(release:Release,uiOnly:boolean) {
   check(lstatSync(release.dir).isDirectory(),'配信用ディレクトリがありません。')
   if(uiOnly){
     const files=new Map<string,Item>()
-    check(lstatSync(join(release.dir,'assets')).isDirectory()&&/^[\w-]+\.js$/.test(release.js)&&
+    check(lstatSync(join(release.dir,'assets')).isDirectory()&&lstatSync(join(release.dir,'ngram')).isDirectory()&&/^[\w-]+\.js$/.test(release.js)&&
       /^[\w-]+\.css$/.test(release.css),'配信用の画面ファイル名が不正です。')
     for(const key of uiFiles(release)){
       const path=join(release.dir,key)
@@ -178,6 +180,50 @@ async function upload(client:Storage,c:AwsConfig,dir:string,prefix:string,files:
   }))
 }
 
+// The original data may be at the bucket root, even after several UI updates.
+// A matching digest in the publication journal permits bounded spot checks.
+// Old journals have no shard digest, so compare every shard before any PUT.
+export async function verifyProgramBase(client:Storage,c:AwsConfig,r:Release,gate:Gate,knownDigest:boolean){
+  check(gate.dataId!==undefined,'再利用するデータ版を確認してください。')
+  await checkPrivate(client,c)
+  const base=prefixOf(gate.dataId),index='ngram/'+r.version+'/'
+  try{
+    if(knownDigest){
+      for(const suffix of ['filters/author','uni/000','bi/0000','joins/ffff','routes/fff']){
+        const key=index+suffix+'.ngz'
+        const head=await client.headObject({...target(c),Key:base+key})
+        check(head.ETag===digest(readFileSync(join(r.dir,key))),'索引が一致しません。')
+      }
+    }else{
+      const shards:string[]=[],texts=new Set<string>()
+      for(const key of publicFiles(r)){
+        if(key.startsWith(index))shards.push(key.slice(index.length))
+        if(key.startsWith('texts/'))texts.add(key.slice(6))
+      }
+      const files=scan(join(r.dir,index),shards)
+      const missing=new Set(files.keys())
+      await inventory(client,c,base+index,missing,files)
+      await inventory(client,c,base+'texts/',texts)
+      check(!missing.size&&!texts.size,'配信データに不足があります。')
+    }
+    for(const n of new Set([1,r.articles])){
+      const id=String(n).padStart(6,'0'),key='texts/'+id.slice(0,3)+'/'+id+'.html'
+      const request={...target(c),Key:base+key}
+      const head=await client.headObject(request)
+      const local=readFileSync(join(r.dir,key))
+      check(head.ETag,'本文が見つかりません。')
+      if(head.ETag!==digest(local)){
+        // The old reader may have different markup, compare only its text.
+        const {Body}=await client.getObject({...request,IfMatch:head.ETag,Range:'bytes=0-2097151'})
+        check(Body&&articleText(Buffer.from(await Body.transformToByteArray()).toString())===articleText(local.toString()),
+          '本文が一致しません。')
+      }
+    }
+  }catch{
+    throw Error('AWS の公開中の索引・本文を照合できません。接続・権限を確認し、データが異なる場合は「全体の再構築」を選んでください。')
+  }
+}
+
 export async function verifyRetained(client:Storage,c:AwsConfig,r:Gate){
   await checkPrivate(client,c)
   if(r.groups){
@@ -186,12 +232,13 @@ export async function verifyRetained(client:Storage,c:AwsConfig,r:Gate){
     check(pages.size===0,'復元先の読書ページが S3 に揃っていません。')
   }
   if(r.dataId!==undefined){
-    check(/^[\da-f]{24}$/.test(r.dataId),'復元するデータの版番号が不正です。')
+    check(r.dataId===''||/^[\da-f]{24}$/.test(r.dataId),'復元するデータの版番号が不正です。')
     const ui=new Set(uiFiles(r))
     await inventory(client,c,uiPrefix(r.id),ui)
     check(ui.size===0,'復元先の画面が S3 に揃っていません。')
   }
-  const remaining=new Set(publicFiles(r))
+  // The base contains its own original Vite asset names, not the active overlay's.
+  const remaining=new Set(publicFiles({...r,...r.dataAssets}))
   await inventory(client,c,prefixOf(r.dataId??r.id),remaining)
   check(remaining.size===0,'復元先のファイルが S3 に揃っていません。')
 }

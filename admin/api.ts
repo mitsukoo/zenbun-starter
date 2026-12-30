@@ -14,6 +14,7 @@ async function request<T>(path:string, method='GET', data?:unknown):Promise<T>{
 
 const path=(id:string)=>'works/'+encodeURIComponent(id)
 export const api={
+  latestProgram:()=>request<{version:string}>('program/latest','POST',{}),
   publications:()=>request<PublishState>('publish'),
   publish:(data:PublishRequest)=>request<PublishState>('publish','POST',data),
   status:()=>request<StaticStatus>('static'),

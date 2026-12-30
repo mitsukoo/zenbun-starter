@@ -7,7 +7,8 @@ import { Library } from './store.ts'
 import { AdminError, type Draft, type Hit } from './types.ts'
 import { historyRoute } from './history-routes.ts'
 import { BuildManager } from './build-manager.ts'
-import { Publisher } from './publish/manager.ts'
+import { latestProgram } from './publish/program.ts'
+import { Publisher, type Execute } from './publish/manager.ts'
 
 const ip = '127.0.0.1'
 const maxBytes = 25 * 1024 * 1024
@@ -151,6 +152,10 @@ async function respond(req: IncomingMessage, res: ServerResponse, library: Libra
     return asset(path, res)
   }
   if (req.headers.origin !== origin || req.headers['x-local-admin'] !== '1') throw forbidden()
+  if(method==='POST'&&path==='/api/program/latest'){
+    await payload(req)
+    return send(res,await latestProgram())
+  }
   if(method==='POST'&&path==='/api/publish')return send(res,publisher.begin(await payload(req)),202)
   if (method==='POST'&&path==='/api/static') {
     await payload(req)
@@ -173,10 +178,10 @@ async function respond(req: IncomingMessage, res: ServerResponse, library: Libra
   throw new AdminError(405, 'この操作には対応していません。')
 }
 
-export async function start(port = Number(process.env.ADMIN_PORT ?? 4317), library = new Library()) {
+export async function start(port = Number(process.env.ADMIN_PORT ?? 4317), library = new Library(), execute?: Execute) {
   const builds=new BuildManager(library,library.db.location()??'')
   if(library.db.location())await builds.load()
-  const publisher=new Publisher(library,builds)
+  const publisher=new Publisher(library,builds,execute)
   const server = createServer(async (req, res) => {
     for (const [key, value] of Object.entries(headers)) res.setHeader(key, value)
     try {

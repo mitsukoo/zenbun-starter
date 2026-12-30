@@ -33,6 +33,7 @@ jobs:
       - run: node --import tsx scripts/check-install.mjs
       - run: npm run admin:export -- deploy/publish.example.json
       - run: node --import tsx scripts/check-delivery.mjs
+      - run: node --import tsx scripts/check-publish.mjs
       - run: npm install --prefix data/local-admin/tools --no-save --no-audit --no-fund wrangler@4.177.0
       - run: node --import tsx scripts/check-wrangler.mjs
       - name: Validate the offline AWS initial upload

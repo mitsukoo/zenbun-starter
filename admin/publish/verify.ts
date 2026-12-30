@@ -44,9 +44,28 @@ async function inventory(domain:string,snap:Snapshot,timeout:AbortSignal){
   check(at===articles+1)
   return starts
 }
-export async function checkCurrent(domain:string,snap:Snapshot):Promise<void>{
-  try{await inventory(domain,snap,AbortSignal.timeout(12000))}
-  catch{throw Error('公開先の目録・作品一覧・検索索引を記録した版と照合できません。公開先と配信状態を確認してください。')}
+// Hash the actual display files independently of the works. Rollback verification
+// can then distinguish two programs even when every search result is identical.
+export async function shellDigest(read:(path:string)=>Promise<Buffer>){
+  const home=await read('/')
+  const assets=Array.from(home.toString('utf8').matchAll(/(?:src|href)="(\/assets\/index-[\w-]+\.(?:css|js)(?:\?v=[\w-]+)?)"/g),m=>m[1])
+  check(assets.length===2 && assets.some(x=>x.includes('.css')) && assets.some(x=>x.includes('.js')))
+  const files=await Promise.all(['/reader.js','/reader.css',...assets,'/ngram/engine.js',
+    '/mark.svg','/kappa.webp','/kokoro.webp','/koya.webp','/tono.webp','/valley.webp'].map(path=>read(path)))
+  return digest([home,...files].map(bytes=>digest(bytes)).join(''))
+}
+export function stagedShell(dir:string){
+  return shellDigest(async path=>readFileSync(join(dir,path==='/'?'index.html':path.split('?')[0].slice(1))))
+}
+export async function checkCurrent(domain:string,snap:Snapshot,expected?:string){
+  const timeout=AbortSignal.timeout(20000)
+  try{
+    await inventory(domain,snap,timeout)
+    const current=await shellDigest(path=>data(domain,path,timeout))
+    check(!expected||expected===current)
+    return current
+  }
+  catch{throw Error('公開先の画面・目録・作品一覧・検索索引を記録した版と照合できません。公開先と配信状態を確認してください。')}
 }
 async function sample(domain:string,snap:Snapshot,starts:number[],changes:Change[],timeout:AbortSignal,dir?:string){
   const zipped=await data(domain,'/ngram/'+snap.version+'/filters/author.ngz',timeout)
@@ -140,7 +159,7 @@ async function search(domain:string,term:string,timeout:AbortSignal){
 }
 
 // After a switch, different CDN nodes may briefly serve different revisions.
-export async function verify(domain:string,snap:Snapshot,changes:Change[],log:Progress,dir?:string):Promise<void>{
+export async function verify(domain:string,snap:Snapshot,changes:Change[],log:Progress,dir?:string,expected?:string):Promise<void>{
   const timeout=AbortSignal.timeout(100000)
   let stage=''
   for(const gap of [0,3000,6000,12000,20000,25000,25000]){
@@ -150,15 +169,11 @@ export async function verify(domain:string,snap:Snapshot,changes:Change[],log:Pr
       stage='公開版の目録・作品一覧・索引の版'
       log('動作確認中　'+stage)
       const starts=await inventory(domain,snap,timeout)
-      if(dir){
+      if(expected||dir){
         stage='検索画面と本文ページの表示ファイル'
-        const home=readFileSync(join(dir,'index.html'),'utf8')
-        const assets=Array.from(home.matchAll(/(?:src|href)="(\/assets\/index-[\w-]+\.(?:css|js)(?:\?v=[\w-]+)?)"/g),m=>m[1])
-        check(assets.length===2)
-        await Promise.all(['/','/reader.js','/reader.css',...assets].map(async path=>{
-          const local=readFileSync(join(dir,path==='/'?'index.html':path.split('?')[0].slice(1)))
-          check(local.equals(await data(domain,path,timeout)))
-        }))
+        log('動作確認中　'+stage)
+        const wanted=expected??await stagedShell(dir!)
+        check(wanted===await shellDigest(path=>data(domain,path,timeout)))
       }
       stage='著者索引と本文の抜き取り'
       log('動作確認中　'+stage)

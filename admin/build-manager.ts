@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { StaticArchive } from './archive.ts'
 import { staticHost } from './static-host.ts'
+import { currentProgram } from './publish/program.ts'
 import { fingerprint } from './snapshot.ts'
 import type { StaticStatus } from './build-info.ts'
 import type { Library } from './store.ts'
@@ -38,7 +39,7 @@ export class BuildManager {
   status():StaticStatus{
     const info=this.hosted?.archive.info??null
     return {
-      info,changed:!info||info.searchLayout!==1||info.fingerprint!==fingerprint(this.library.db),
+      info,changed:!info||info.searchLayout!==1||!currentProgram(info.programId)||info.fingerprint!==fingerprint(this.library.db),
       archiveBytes:this.hosted?.archive.bytes??0,
       running:this.busy,stage:this.stage,startedAt:this.startedAt,
       elapsedMs:this.busy?Date.now()-this.startedAt:this.elapsedMs,error:this.error

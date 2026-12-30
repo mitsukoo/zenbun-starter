@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AwsConfig, Progress, Release, Remote } from './contract.ts'
 import { check,checkedSource,parseGate,remoteFor,renderGate,uiOverlay } from './aws-gate.ts'
-import { transfer,verifyRetained,type Storage } from './aws-transfer.ts'
+import { transfer,verifyProgramBase,verifyRetained,type Storage } from './aws-transfer.ts'
 
 const requireTools=createRequire(new URL('../../deploy/tools/package.json',import.meta.url))
 function cli(c:AwsConfig,service:string,operation:string,...argv:string[]){
@@ -113,7 +113,7 @@ function activate(c:AwsConfig,current:Remote,target:Remote,log:Progress):Remote{
     return result
   }finally{rmSync(dir,{force:true,recursive:true})}
 }
-export async function deployAws(c:AwsConfig,release:Release,previous:Remote|null,log:Progress,uiOnly=false):Promise<Remote>{
+export async function deployAws(c:AwsConfig,release:Release,previous:Remote|null,log:Progress,uiOnly=false,knownDigest=false):Promise<Remote>{
   log('AWS アカウントと配信先を確認中')
   check(/^[a-f0-9]{24}$/.test(release.id),'公開する版番号が不正です。')
   const current=await inspectAws(c)
@@ -122,7 +122,13 @@ export async function deployAws(c:AwsConfig,release:Release,previous:Remote|null
   const gate=uiOnly?uiOverlay(parseGate(c.domain,checkedSource(c,current)),release):release
   const next=remoteFor(c,renderGate(c.domain,gate))
   const client=storage(c)
-  try {await transfer(client,c,release,log,uiOnly)}
+  try {
+    if(uiOnly){
+      log(knownDigest?'AWS 公開中の索引と本文を抜き取り確認中':'AWS 旧版の索引と本文の一覧を照合中')
+      await verifyProgramBase(client,c,release,gate,knownDigest)
+    }
+    await transfer(client,c,release,log,uiOnly)
+  }
   finally{client.destroy()}
   if(next.state===current.state)return current
   return activate(c,current,next,log)

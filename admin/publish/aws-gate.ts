@@ -4,9 +4,18 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import type { AwsConfig, Release, Remote } from './contract.ts'
 
-export type Gate=Pick<Release,'id'|'articles'|'version'|'js'|'css'|'groups'>&{dataId?:string}
+type Assets=Pick<Release,'js'|'css'>
+// Undefined dataId means a full release. The empty string denotes bootstrap data
+// stored at the bucket root. Preserve the original asset names for S3 rollback checks.
+export type Gate=Pick<Release,'id'|'articles'|'version'|'js'|'css'|'groups'>&{dataId?:string,dataAssets?:Assets}
 const validId=(id:string)=>typeof id==='string'&&/^[\da-f]{24}$/.test(id)
-export const uiFiles=(g:Gate)=>['index.html','reader.js','reader.css','assets/'+g.js,'assets/'+g.css]
+const validAssets=(a:Assets)=>/^[\w-]+\.js$/.test(a.js)&&/^[\w-]+\.css$/.test(a.css)
+export function uiFiles(g:Gate){
+  const files=['index.html','reader.js','reader.css','assets/'+g.js,'assets/'+g.css]
+  // Preserve the byte-exact routing and inventory of existing five-file overlays.
+  if(g.dataId!==undefined&&!g.dataAssets)return files
+  return [...files,'mark.svg','kappa.webp','kokoro.webp','koya.webp','tono.webp','valley.webp','ngram/engine.js']
+}
 const template=readFileSync(new URL('../../deploy/public/gate.js.tftpl',import.meta.url),'utf8')
 export const check:(value:unknown,message:string)=>asserts value=(value,message)=>{
   if(!value)throw Error(message)
@@ -14,13 +23,14 @@ export const check:(value:unknown,message:string)=>asserts value=(value,message)
 // The immutable base is always a full release, never another UI overlay.
 export function uiOverlay(current:Gate,release:Gate):Gate{
   const dataId=current.dataId??current.id
-  check(validId(current.id)&&validId(dataId)&&validId(release.id)&&release.id!==current.id,
+  check((current.id===''||validId(current.id))&&(dataId===''||validId(dataId))&&validId(release.id)&&release.id!==current.id,
     '画面の更新には公開済みのデータ版と新しい画面が必要です。')
   check(current.version===release.version&&current.articles===release.articles&&
-    current.js===release.js&&current.css===release.css,
-    '公開中の本文・検索索引の版または画面ファイル名が異なります。')
+    validAssets(current)&&validAssets(release),
+    '公開中の本文・検索索引の版が異なるか、画面ファイル名が不正です。全体の再構築が必要か確認してください。')
   const {id,version,articles,js,css,groups}=release
-  return {id,version,articles,js,css,dataId,...(groups?{groups}:{})}
+  const dataAssets=current.dataAssets??{js:current.js,css:current.css}
+  return {id,version,articles,js,css,dataId,dataAssets,...(groups?{groups}:{})}
 }
 // The reader and the search engine need distinct cache keys. The viewer function
 // runs after the path allowlist and rewrites only an explicit grouped page request.
@@ -51,11 +61,12 @@ function pageRoute(g:Gate){
     `
 }
 export function renderGate(domain:string,release:Gate){
-  const {id,version,js,css,articles,dataId}=release
+  const {id,version,js,css,articles,dataId,dataAssets}=release
   check(/^[a-z0-9][a-z0-9.-]+\.[a-z]+$/.test(domain)&&
-    /^p2-[\da-f]{16}$/.test(version)&&/^[\w-]+\.js$/.test(js)&&/^[\w-]+\.css$/.test(css)&&
+    /^p2-[\da-f]{16}$/.test(version)&&validAssets(release)&&
     Number.isSafeInteger(articles)&&articles>0&&articles<524288&&
-    (id===''||validId(id))&&(dataId===undefined||(validId(id)&&validId(dataId))),
+    (id===''||validId(id))&&(dataId===undefined||(validId(id)&&(validId(dataId)||dataId===''&&dataAssets)))&&
+    (!dataAssets||dataId!==undefined&&validAssets(dataAssets)),
     '配信用の版・ホスト名・パスを確認してください。')
   const params:Record<string,string>={domain,version,js,css,total:String(articles)}
   const source=template.replace(/\$\{(\w+)\}/g,(_,key)=>params[key])
@@ -63,18 +74,22 @@ export function renderGate(domain:string,release:Gate){
   if(!id)return source
   check(source.split('return r;').length===6,'配信関数の書式が変わりました。')
   const routed=source.replaceAll('return r;','return route(r);')
-  if(!dataId)return routed+"function route(r) { "+pages+"r.uri = '/releases/"+id+"' + r.uri; return r; }\n"
+  if(dataId===undefined)return routed+"function route(r) { "+pages+"r.uri = '/releases/"+id+"' + r.uri; return r; }\n"
   const condition=uiFiles(release).map(k=>"r.uri === '/"+k+"'").join(' || ')
+  const base=dataId?'/releases/'+dataId:''
+  const meta=dataAssets?'// base assets '+dataAssets.js+' '+dataAssets.css+'\n':''
   return routed+"function route(r) { "+pages+"var ui = "+condition+"; r.uri = (ui ? '/releases/ui-"+id+
-    "' : '/releases/"+dataId+"') + r.uri; return r; }\n"
+    "' : '"+base+"') + r.uri; return r; }\n"+meta
 }
 export function parseGate(domain:string,source:string):Gate{
   const key=(pattern:RegExp)=>source.match(pattern)?.[1]??''
   const full=key(/'\/releases\/([\da-f]{24})'/)
   const ui=key(/'\/releases\/ui-([\da-f]{24})'/)
   const pages=key(/'\/releases\/pages-([\da-f]{24})\/'/)
+  const assets=source.match(/\/\/ base assets ([\w-]+\.js) ([\w-]+\.css)/)
   const gate={
     id:ui||full,...(ui?{dataId:full}:{}),
+    ...(assets?{dataAssets:{js:assets[1],css:assets[2]}}:{}),
     ...(pages?{groups:{id:pages,count:Number(key(/\+p\.value > (\d+)/))}}:{}),
     version:key(/(p2-[\da-f]{16})/),
     articles:Number(key(/\+m\[2\] <= (\d+)/)),

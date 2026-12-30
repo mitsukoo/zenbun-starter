@@ -1,8 +1,8 @@
 import type {Snapshot} from './snapshot.ts'
 import type {Publication,PublishConfig,Remote} from './contract.ts'
-export type Point={snap:Snapshot,remote:Remote|null}
+export type Point={snap:Snapshot,remote:Remote|null,shellHash?:string}
 export type Job={config:PublishConfig,record:Publication,current:Point,next:Point,zip:string,work:string}
-export type Event={step:'progress'|'error'|'done',message:string}|{step:'current'|'switch',remote:Remote}
+export type Event={step:'progress'|'error'|'done',message:string}|{step:'current'|'switch',remote:Remote,shellHash?:string}
 export function safeError(err:unknown){
   const message=err instanceof Error?err.message:''
   if(!/[ぁ-んァ-ヶ一-龠]/.test(message)||/[\r\n]|[A-Za-z0-9_=-]{34,}|\/Users\/|Bearer |https?:\/\//i.test(message))

@@ -3,6 +3,7 @@ import {dirname,join} from 'node:path'
 import {createHash} from 'node:crypto'
 import type {Release,Target,Progress} from './contract.ts'
 import {type Snapshot,digest} from './snapshot.ts'
+import {programId} from './program.ts'
 import {StaticArchive} from '../archive.ts'
 import {bindSearch} from '../search-shell.ts'
 import {articleText} from '../../src/gram-excerpt.ts'
@@ -32,6 +33,9 @@ export function stage(dir:string,zipPath:string,target:Target,canonical:string,s
   }
   try{
     const {version,articles,characters,works,fingerprint}=archive.info
+    if(!archive.info.programId || archive.info.programId!==snap.summary.programId || archive.info.programId!==programId() ||
+      archive.info.indexDigest!==snap.indexDigest || archive.info.builtAt!==snap.summary.at)
+      throw Error('確認したプログラムと静的版が異なります。再生成してください。')
     if(archive.info.searchLayout!==1)throw Error('旧画面のプレビューです。管理室で静的版を再生成してください。')
     check(fingerprint===snap.fingerprint&&version===snap.version&&/^p2-[a-f0-9]{16}$/.test(version))
     check(articles===snap.summary.articles&&characters===snap.summary.characters&&works===snap.rows.length)
@@ -133,7 +137,7 @@ export function stage(dir:string,zipPath:string,target:Target,canonical:string,s
       emit(key,read(key))
       if(++count%20000===0)log('検索索引を確認中　'+count.toLocaleString('ja-JP')+' / 103,425件')
     }
-    check(count===103425)
+    check(count===103425&&archive.info.programId===programId())
     return {id:hasher.digest('hex').slice(0,24),dir,version,articles,js,css,...(groups?{groups}:{})}
   }finally{archive.close()}
 }

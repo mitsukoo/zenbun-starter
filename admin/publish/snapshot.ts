@@ -4,7 +4,7 @@ import type {Library} from '../store.ts'
 import type {Change,Summary} from './contract.ts'
 import type {BuildInfo} from '../build-info.ts'
 export type Row={id:string,title:string,author:string,sourceUrl:string,chars:number,parts:number,version:number,bodyHash:string,originalDigest?:string}
-export type Snapshot={summary:Summary,version:string,rows:Row[],fingerprint:string}
+export type Snapshot={summary:Summary,version:string,rows:Row[],fingerprint:string,indexDigest?:string}
 export function digest(data:string|Buffer){return createHash('sha256').update(data).digest('hex')}
 
 export function publications(library:Library,initial:boolean,info:BuildInfo|null=null):Snapshot{
@@ -27,7 +27,7 @@ export function publications(library:Library,initial:boolean,info:BuildInfo|null
   }
   const version=initial?JSON.parse(readFileSync('deploy/public/release.json','utf8')).version:info?.version||''
   const fingerprint=initial?'initial':info?.fingerprint||''
-  return {rows,version,fingerprint,summary:{...totals,id:initial?version:fingerprint.slice(0,24),at:info?.builtAt||''}}
+  return {rows,version,fingerprint,indexDigest:info?.indexDigest,summary:{...totals,...(info?.programId?{programId:info.programId,programVersion:info.programVersion}:{}),id:initial?version:fingerprint.slice(0,24),at:info?.builtAt||''}}
 }
 export function compare(before:Snapshot,after:Snapshot):Change[]{
   const map=new Map(before.rows.map(w=>[w.id,w]))

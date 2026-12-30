@@ -1,4 +1,5 @@
 export type BuildInfo = {
+  programId?: string; programVersion?: string; indexDigest?: string
   searchLayout?: number
   version: string; fingerprint: string; builtAt: string
   works: number; articles: number; characters: number; authors: number

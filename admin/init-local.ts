@@ -8,6 +8,7 @@ import vue from '@vitejs/plugin-vue'
 import {buildSync} from 'esbuild'
 import {titleBase,titleFor} from '../src/edition.ts'
 import {readerScript} from '../scripts/reading-map.ts'
+import {programVersion} from './publish/program.ts'
 import {Library} from './store.ts'
 import type {Draft} from './types.ts'
 
@@ -96,6 +97,8 @@ async function shells(stage:string){
   writeFileSync(join(base,'reader.js'),reader)
   writeFileSync(join(base,'reader.css'),style)
   writeFileSync(join(base,'index.html'),index)
+  mkdirSync(join(stage,'editions'),{recursive:true})
+  writeFileSync(join(stage,'editions/version.txt'),programVersion)
   for(const edition of ['aws','cloudflare']){
     const cf=edition==='cloudflare',out=join(stage,'editions',edition)
     mkdirSync(join(out,'assets'),{recursive:true})

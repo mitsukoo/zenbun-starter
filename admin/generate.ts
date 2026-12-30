@@ -1,4 +1,6 @@
 // Invoked only as a worker. Snapshot first, then release the read lock before indexing.
+import { createHash } from 'node:crypto'
+import { programId,programVersion } from './publish/program.ts'
 import { DatabaseSync } from 'node:sqlite'
 import { statfsSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -12,6 +14,7 @@ import type { BuildInfo } from './build-info.ts'
 function stage(name:string){process.send?.({stage:name})}
 const time=()=>Math.round(performance.now())
 function generate(path:string, dest:string){
+  const program=programId()
   const start=time()
   stage('保存データを読み込み')
   const db=new DatabaseSync(path,{readOnly:true})
@@ -48,11 +51,17 @@ function generate(path:string, dest:string){
     const rows=buildPages(works,version,emit)
     if(rows.length!==articles||texts!==articles)throw Error('本文の節数を確認できません。')
     const html=time()
-    buildIndex(rows,(key,data)=>emit('ngram/'+version+'/'+key,data),stage)
+    const indexHash=createHash('sha256')
+    buildIndex(rows,(key,data)=>{
+      indexHash.update(key+'\0'+data.byteLength+'\0').update(data)
+      emit('ngram/'+version+'/'+key,data)
+    },stage)
+    if(program!==programId())throw Error('生成中に画面が更新されました。再生成してください。')
     if(indexFiles!==103426)throw Error('索引のファイル数を確認できません。')
     const end=time()
     stage('ZIPを確定・検査')
     const report:BuildInfo={
+      programId:program,programVersion,indexDigest:indexHash.digest('hex'),
       version, searchLayout:1, fingerprint:hash, builtAt:new Date().toISOString(), works:works.length,
       articles, characters, authors, files, indexFiles, indexBytes, htmlBytes,
       readMs:ready-start, pagesMs:html-ready, indexMs:end-html, buildMs:end-start

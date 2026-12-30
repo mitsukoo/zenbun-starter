@@ -6,9 +6,9 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve} from 'node:path'
 import type {CloudflareConfig,Release} from './contract.ts'
-import {deployCloudflare,inspectCloudflare,rollbackCloudflare} from './cloudflare.ts'
+import {deployCloudflare,inspectCloudflare,publishPages,rollbackCloudflare} from './cloudflare.ts'
 
-function harness(){
+function harness(retain=false){
   const root=mkdtempSync(join(tmpdir(),'pages-fixture-'))
   const config:CloudflareConfig={
     domain:'library.example.org',project:'sample-library',account:randomBytes(16).toString('hex'),
@@ -16,6 +16,7 @@ function harness(){
   }
   const before:string=randomUUID(), after:string=randomUUID()
   const state={before,after,key:before,posts:0,writes:0,direct:false,limiter:config.limiter}
+  const deployments=new Set([before,after])
   const previous=process.env.CLOUDFLARE_API_TOKEN
   const secret=randomBytes(16).toString('hex')
   process.env.CLOUDFLARE_API_TOKEN=secret
@@ -32,7 +33,12 @@ function harness(){
     if(url.endsWith('/domains/custom'))return json({domains:[]})
     if(url.endsWith('/domains/'+config.domain))return json({status:'active',name:config.domain})
     if(url.endsWith('/projects/'+config.project)){
-      if(existsSync(marker))state.key=after
+      if(existsSync(marker)){
+        const selected=readFileSync(marker,'utf8')
+        state.key=selected==='ok'?after:selected
+        deployments.add(state.key)
+        rmSync(marker)
+      }
       return json({name:config.project,subdomain:config.project+'.pages.dev',production_branch:config.branch,
         canonical_deployment:deployment(state.key),
         deployment_configs:{production:{r2_buckets:{ARCHIVE:{name:config.bucket}},
@@ -40,7 +46,7 @@ function harness(){
     }
     const id=url.match(/\/deployments\/([\da-f-]+)(?:\/rollback)?$/)?.[1]
     if(id){
-      assert([before,after].includes(id))
+      assert(deployments.has(id))
       if(url.endsWith('/rollback')){
         assert.equal(init?.method,'POST')
         state.posts++
@@ -61,12 +67,12 @@ function harness(){
       }
       const b=payloads.get(digest)
       if(!b)return new Response(null,{status:404})
-      payloads.delete(digest)
+      if(!retain)payloads.delete(digest)
       return new Response(new Uint8Array(b))
     }
     throw Error('unexpected local request')
   }
-  return {config,state,marker,secret,close:()=>{
+  return {config,state,marker,secret,root,payloads,close:()=>{
     globalThis.fetch=initial
     if(previous===undefined)delete process.env.CLOUDFLARE_API_TOKEN
     else process.env.CLOUDFLARE_API_TOKEN=previous
@@ -129,3 +135,74 @@ test('offline deployment packs the original corpus, verifies the private worker,
       assert.equal(state.writes,73)
     }finally{close()}
   })
+
+// Exercise the same private packer, Pages output and rollback path as a real
+// deployment. Only staged input, the API and the Wrangler executable are fake.
+test('Pages switches JS/CSS twice without R2 writes, restores the preceding program and rebuilds',async()=>{
+  const {config,state,marker,root,payloads,close}=harness(true)
+  const log=()=>{}
+  try{
+    writeFileSync(config.wrangler,[
+      "const fs=require('node:fs'), id=require('node:crypto').randomUUID()",
+      "fs.cpSync('site',require('node:path').join("+JSON.stringify(root)+",id),{recursive:true})",
+      "fs.writeFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH,JSON.stringify({type:'pages-deploy',deployment_id:id}))",
+      'fs.writeFileSync('+JSON.stringify(marker)+',id)'
+    ].join('\n'))
+    const index=Buffer.from('sample index')
+    const publish=(program:string,text:string,uiOnly:boolean,prior:Awaited<ReturnType<typeof inspectCloudflare>>)=>{
+      const js='index-'+program+'.js',css='index-'+program+'.css'
+      const release:Release={id:randomBytes(12).toString('hex'),version:'p2-'+'b'.repeat(16),
+        dir:join(root,'source'),js,css,articles:1}
+      return publishPages(config,release,prior,log,uiOnly,key=>{
+        if(key.endsWith('.ngz'))return index
+        if(key.startsWith('texts/'))return Buffer.from(text)
+        if(key==='catalog.json')return Buffer.from('{"series":[[1,"test"]]}')
+        if(key==='index.html')return Buffer.from('assets/'+js+' assets/'+css)
+        return Buffer.from(key)
+      })
+    }
+    function checkProgram(program:string){
+      const site=join(root,state.key)
+      const js='assets/index-'+program+'.js',css='assets/index-'+program+'.css'
+      assert.equal(readFileSync(join(site,'index.html'),'utf8'),js+' '+css)
+      for(const key of [js,css])assert.equal(readFileSync(join(site,key),'utf8'),key)
+      assert(!existsSync(join(site,'texts')))
+      const worker=readFileSync(join(site,'_worker.js'),'utf8')
+      const tables=JSON.parse(worker.split('const packs=')[1])
+      assert.equal(tables.length,1)
+      const pack=payloads.get(tables[0].key.slice(0,-4))
+      assert(pack)
+      const b=Buffer.from(pack)
+      return b.subarray(b.readUInt32LE(0),b.readUInt32LE(4)).toString()
+    }
+    const first=await inspectCloudflare(config)
+    await assert.rejects(publish('missing','本文',true,first),/全体の再構築/)
+    assert.equal(state.writes,0)
+    assert.equal(state.key,first.key)
+    const base=await publish('original','本文',false,first)
+    assert.equal(state.writes,1)
+    assert.equal(checkProgram('original'),'本文')
+    const a=await publish('new','本文',true,base)
+    assert.equal(checkProgram('new'),'本文')
+    const b=await publish('newer','本文',true,a)
+    assert.equal(checkProgram('newer'),'本文')
+    assert.equal(b.prior?.key,a.key)
+    await assert.rejects(publish('mismatch','別の本文',true,b),/全体の再構築/)
+    assert.equal(state.key,b.key)
+    assert.equal(state.writes,1)
+    const restored=await rollbackCloudflare(config,b,a,log)
+    assert.equal(restored.key,a.key)
+    assert.equal(checkProgram('new'),'本文')
+    const rebuilt=await publish('new','本文',false,restored)
+    assert.notEqual(rebuilt.key,restored.key)
+    assert.equal(checkProgram('new'),'本文')
+    assert.equal(state.writes,1)
+    const edited=await publish('new','更新した本文',false,rebuilt)
+    assert.equal(checkProgram('new'),'更新した本文')
+    assert.equal(state.writes,2)
+    await rollbackCloudflare(config,edited,rebuilt,log)
+    assert.equal(checkProgram('new'),'本文')
+    assert.equal(state.writes,2)
+    assert.equal(state.posts,2)
+  }finally{close()}
+})
