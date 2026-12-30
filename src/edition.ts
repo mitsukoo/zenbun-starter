@@ -2,7 +2,7 @@ import {pricing,subtitle} from './price.ts'
 // Shared between the Vue header and the static reader. No metering or third-party JS.
 export const titleBase = '私の文庫'
 if (!titleBase.trim() || /[<>&$\x00-\x1f]/u.test(titleBase)) throw Error('文庫名はプレーンテキストで指定してください。')
-export const manualHref = 'https://kbdborg.github.io/zenbun-manual/'
+export const manualHref = 'https://mitsukoo.github.io/zenbun-manual/'
 export const manualLabel = 'この文庫の作り方'
 export const titleFor = (cf:boolean) => titleBase + (cf ? '（クラウドフレア版）' : '（AWS版）')
 
