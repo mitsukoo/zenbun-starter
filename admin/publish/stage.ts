@@ -1,5 +1,5 @@
 import {readFileSync,writeFileSync,mkdirSync,lstatSync,statfsSync} from 'node:fs'
-import {join} from 'node:path'
+import {dirname,join} from 'node:path'
 import {createHash} from 'node:crypto'
 import type {Release,Target,Progress} from './contract.ts'
 import {type Snapshot,digest} from './snapshot.ts'
@@ -24,7 +24,7 @@ export function stage(dir:string,zipPath:string,target:Target,canonical:string,s
   const hasher=createHash('sha256')
   const emit=(key:string,bytes:string|Buffer)=>{
     const path=join(dir,key)
-    const parent=path.slice(0,path.lastIndexOf('/'))
+    const parent=dirname(path)
     if(!cache.has(parent)){mkdirSync(parent,{recursive:true,mode:0o700});cache.add(parent)}
     writeFileSync(path,bytes,{flag:'wx',mode:0o600})
     hasher.update(key+'\0').update(digest(bytes))

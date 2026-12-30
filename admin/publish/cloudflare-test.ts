@@ -12,7 +12,7 @@ function harness(){
   const root=mkdtempSync(join(tmpdir(),'pages-fixture-'))
   const config:CloudflareConfig={
     domain:'library.example.org',project:'sample-library',account:randomBytes(16).toString('hex'),
-    bucket:'sample-private',branch:'main',limiter:'rate-limit',wrangler:join(root,'wrangler')
+    bucket:'sample-private',branch:'main',limiter:'rate-limit',wrangler:join(root,'wrangler.cjs')
   }
   const before:string=randomUUID(), after:string=randomUUID()
   const state={before,after,key:before,posts:0,writes:0,direct:false,limiter:config.limiter}

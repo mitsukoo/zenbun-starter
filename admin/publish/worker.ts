@@ -14,7 +14,7 @@ async function handle({config,record,current,next,zip,work}:Job) {
   const domain=config[target]!.domain
   const aws=target==='aws'
   if(action==='login'){
-    log('Macのブラウザで接続を承認してください')
+    log('PCのブラウザで接続を承認してください')
     await authenticate(config,target)
     return 'ログインしました。'
   }

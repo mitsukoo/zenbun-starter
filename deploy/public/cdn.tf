@@ -10,7 +10,7 @@ resource "aws_cloudfront_function" "gate" {
   lifecycle {
     ignore_changes = [code]
     precondition {
-      condition = local.archive.version != "p2-0000000000000000"
+      condition     = local.archive.version != "p2-0000000000000000"
       error_message = "Copy aws/release.json from admin:export before deployment."
     }
   }

@@ -28,7 +28,7 @@ function cli(c:AwsConfig,service:string,operation:string,...argv:string[]){
   }
 }
 
-function storage(c:AwsConfig):Storage{
+export function storage(c:AwsConfig):Storage{
   let S3
   try{({S3}=requireTools('@aws-sdk/client-s3'))}
   catch{throw Error('AWS の配信ツールがありません。npm --prefix deploy/tools ci を実行してください。')}

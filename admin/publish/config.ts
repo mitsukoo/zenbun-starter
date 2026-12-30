@@ -1,5 +1,6 @@
 import {existsSync, readFileSync} from 'node:fs'
 import {isAbsolute, resolve, dirname} from 'node:path'
+import {runWrangler} from './wrangler.ts'
 import {execFile} from 'node:child_process'
 import {promisify} from 'node:util'
 import type {Target,PublishConfig} from './contract.ts'
@@ -73,7 +74,8 @@ export async function authenticate(c:PublishConfig,t:Target){
   const args=t==='aws'?['login','--profile',c.aws!.profile!]:
      ['login','--scopes','account:read','user:read','workers:write','workers_scripts:write','pages:write']
   try {
-    await promisify(execFile)(t==='aws'?'aws':c.cloudflare!.wrangler,args,
-      {timeout:200000,env:environment(c,t),maxBuffer:1024*1024})
+    const options={timeout:200000,env:environment(c,t),maxBuffer:1024*1024}
+    if(t==='aws')await promisify(execFile)('aws',args,options)
+    else await runWrangler(c.cloudflare!.wrangler,args,options)
   }catch{throw Error('接続できませんでした。CLIの設定とブラウザの承認を確認してください。')}
 }

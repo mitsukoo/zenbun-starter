@@ -8,7 +8,8 @@ import {join} from 'node:path'
 import {createHash} from 'node:crypto'
 import type {AwsConfig,Release} from './contract.ts'
 import {renderGate,parseGate,checkedSource,remoteFor,publicFiles,prefixOf,uiFiles,uiOverlay,uiPrefix,groupFiles,groupPrefix} from './aws-gate.ts'
-import {transfer,verifyRetained,type Storage} from './aws-transfer.ts'
+import {bootstrapFiles,transfer,verifyRetained,type Storage} from './aws-transfer.ts'
+import {checkBootstrapGate,firstRelease,parseArgs} from './aws-bootstrap.ts'
 
 const c:AwsConfig={domain:'example.org',bucket:'library-example',region:'us-east-1',
   account:'000000000000',distribution:'D123456',functionName:'collection'}
@@ -214,18 +215,52 @@ test('UI publication is immutable, resumable and both prefixes are required to r
   await assert.rejects(verifyRetained(store,c,overlay),/画面が S3 に揃っていません/)
   await verifyRetained(store,c,release)
 })
-test('full local release: upload, resume, collision detection and rollback preflight',
- {skip:process.env.AWS_LOCAL_TEST!=='1'},async()=>{
+test('AWS bootstrap is offline by default, checks edition and the exact root gate',t=>{
+  assert.equal(parseArgs(['folder']).upload,false)
+  assert.equal(parseArgs(['folder','--upload']).upload,true)
+  for(const args of [[],['--upload'],['folder','--force'],['folder','--upload','--upload']])
+    assert.throws(()=>parseArgs(args))
+  const tmp=mkdtempSync(join(tmpdir(),'aws-bootstrap-'))
+  t.after(()=>rmSync(tmp,{recursive:true,force:true}))
+  const folder=join(tmp,'aws')
+  const {dir,...metadata}=release
+  mkdirSync(join(folder,'site'),{recursive:true})
+  writeFileSync(join(folder,'release.json'),JSON.stringify(metadata))
+  const baseline={version:release.version,summary:{articles:release.articles}}
+  writeFileSync(join(tmp,'baseline.json'),JSON.stringify(baseline))
+  writeFileSync(join(folder,'site','index.html'),'<html data-edition="aws"><link rel="canonical" href="https://example.org/">')
+  const boot=firstRelease(folder,c)
+  assert.throws(()=>firstRelease(folder,{...c,domain:'other.example'}),/ドメイン/)
+  assert.throws(()=>bootstrapFiles(boot),/欠けています/)
+  const root={...boot,id:''}
+  const remote=(r:Release)=>remoteFor(c,renderGate(c.domain,r))
+  checkBootstrapGate(c,boot,remote(root))
+  for(const invalid of [release,{...root,articles:3},{...root,js:'other.js'}])
+    assert.throws(()=>checkBootstrapGate(c,boot,remote(invalid)),/配信関数/)
+  writeFileSync(join(folder,'release.json'),JSON.stringify({...metadata,dir:'../other'}))
+  assert.throws(()=>firstRelease(folder,c),/照合できません/)
+})
+test('full initial export: in-memory S3, MIME, resume, bucket collision and rollback',
+ {skip:!process.env.ZENBUN_TEST_AWS_EXPORT},async()=>{
   const {store,rows}=storage()
-  const pinned=JSON.parse(readFileSync('deploy/public/release.json','utf8'))
-  const staged:Release={...pinned,dir:'data/sites/publication',id:release.id}
-  const first=prefixOf(release.id)+'index.html'
-  await transfer(store,c,staged,()=>{})
-  assert.equal(rows.size,pinned.files)
-  rows.delete(first)
-  await transfer(store,c,staged,()=>{})
-  assert.equal(rows.size,pinned.files)
-  await verifyRetained(store,c,staged)
-  rows.get(first)!.ETag='wrong'
-  await assert.rejects(transfer(store,c,staged,()=>{}),/異なります/)
+  const folder=process.env.ZENBUN_TEST_AWS_EXPORT!
+  const staged:Release={...JSON.parse(readFileSync(join(folder,'release.json'),'utf8')),dir:join(folder,'site')}
+  const batch=bootstrapFiles(staged)
+  const install=()=>batch.uploadTo(store,c,()=>{})
+  const occupied='releases/other/index.html'
+  rows.set(occupied,{Key:occupied,Size:1,ETag:'unrelated'})
+  await assert.rejects(install(),/異なります/)
+  assert.equal(rows.size,1)
+  rows.clear()
+  await install()
+  assert.equal(rows.size,batch.count)
+  assert.equal(rows.get('reader.js')?.ContentType,'text/javascript; charset=utf-8')
+  assert.equal(rows.get('reader.css')?.ContentType,'text/css; charset=utf-8')
+  assert.equal(rows.get('ngram/'+staged.version+'/filters/author.ngz')?.ContentType,'application/octet-stream')
+  rows.delete('index.html')
+  await install()
+  assert.equal(rows.size,batch.count)
+  await verifyRetained(store,c,{...staged,id:''})
+  rows.get('index.html')!.ETag='wrong'
+  await assert.rejects(install(),/異なります/)
 })

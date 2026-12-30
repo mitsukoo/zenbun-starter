@@ -1,10 +1,10 @@
 {
   "name": "zenbun-starter",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^22.16.0 || >=24.0.0"
+    "node": "^22.19.0 || >=24.0.0"
   },
   "scripts": {
     "admin": "npm run admin:build && npm run admin:serve",
@@ -15,7 +15,9 @@
     "admin:check": "vue-tsc --noEmit -p admin/tsconfig.json",
     "admin:test": "node --import tsx --test admin/*-test.ts admin/publish/*-test.ts",
     "typecheck": "vue-tsc --noEmit",
-    "test": "node --import tsx --test admin/*-test.ts admin/publish/*-test.ts scripts/*.test.ts"
+    "test": "node --import tsx --test admin/*-test.ts admin/publish/*-test.ts scripts/*.test.ts",
+    "admin:aws": "node --import tsx admin/publish/aws-bootstrap.ts",
+    "admin:cf-local": "node deploy/cloudflare/local.mjs"
   },
   "dependencies": {
     "vue": "3.5.48"

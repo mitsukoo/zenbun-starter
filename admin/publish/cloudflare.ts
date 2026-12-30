@@ -1,11 +1,10 @@
 // Pages is the only activation point. Immutable R2 objects are private, and are
 // retained across updates so the preceding Pages worker can still read them.
-import {execFile} from 'node:child_process'
+import {runWrangler} from './wrangler.ts'
 import {createHash} from 'node:crypto'
 import {constants, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
-import {promisify} from 'node:util'
 import type {CloudflareConfig, Progress, Release, Remote} from './contract.ts'
 import {pageStarts} from '../../scripts/reading-map.ts'
 
@@ -16,7 +15,6 @@ type Project = {
     r2_buckets?:Record<string,{name:string}>,services?:Record<string,{service:string}>
   }}
 }
-const run=promisify(execFile)
 const sha=(data:Buffer)=>createHash('sha256').update(data).digest('hex')
 function ensure(ok:unknown,msg:string):asserts ok { if(!ok)throw Error(msg) }
 const uuid=(s:string)=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s)
@@ -45,7 +43,7 @@ class Cloud {
     if(process.env.CLOUDFLARE_API_TOKEN)return process.env.CLOUDFLARE_API_TOKEN
     // Never forward stdout, stderr or a raw child error to the history/API.
     try{
-      const result=await run(this.config.wrangler,['auth','token','--json'],{env:this.env(),timeout:60000})
+      const result=await runWrangler(this.config.wrangler,['auth','token','--json'],{env:this.env(),timeout:60000})
       const value=JSON.parse(result.stdout).token
       ensure(typeof value==='string' && value.length>0,authError)
       return this.token=value
@@ -154,6 +152,7 @@ function source(path:string) {
     ensure(/^[\w.-]+(?:\/[\w.-]+)*$/.test(key)&&!key.split('/').some(p=>p==='.'||p==='..'),'配信パスが不正です。')
     const path=join(dir,key)
     checkDir(dirname(path))
+    if(!constants.O_NOFOLLOW)ensure(lstatSync(path).isFile(),'配信用ファイルを確認してください。')
     const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW)
     try{return readFileSync(fd)}finally{closeSync(fd)}
   }
@@ -279,7 +278,7 @@ export async function deployCloudflare(config:CloudflareConfig,release:Release,p
     const message='Library release '+release.id
     const output=join(dir,'deploy.ndjson')
     try{
-      await run(config.wrangler,['pages','deploy','site','--project-name',config.project,
+      await runWrangler(config.wrangler,['pages','deploy','site','--project-name',config.project,
         '--branch',config.branch,'--commit-message',message,'--commit-dirty=true',
         '--commit-hash',sha(Buffer.from(message)).slice(0,40)],{
         cwd:dir,env:{...cloud.env(),WRANGLER_OUTPUT_FILE_PATH:output,CI:'true'},

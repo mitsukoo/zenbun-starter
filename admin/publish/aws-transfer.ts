@@ -52,7 +52,7 @@ function manifest(release:Release,uiOnly:boolean) {
   }
   return scan(release.dir,publicFiles(release),!!release.groups)
 }
-function scan(dir:string,keys:Iterable<string>,separatePages=false){
+function scan(dir:string,keys:Iterable<string>,separatePages=false,hashes?:Map<string,string>){
   check(lstatSync(dir).isDirectory(),'配信用ディレクトリがありません。')
   const files=new Map<string,Item>(),remaining=new Set(keys)
   function walk(prefix:string){
@@ -65,6 +65,7 @@ function scan(dir:string,keys:Iterable<string>,separatePages=false){
         const data=readFileSync(join(dir,key))
         if(key.endsWith('.html'))check(data.length,'配信用のHTMLが空です。')
         files.set(key,{size:data.length,etag:digest(data)})
+        hashes?.set(key,createHash('sha256').update(data).digest('hex'))
       }
     }
   }
@@ -80,7 +81,9 @@ async function inventory(client:Storage,c:AwsConfig,prefix:string,remaining:Set<
     for(const obj of page.Contents??[]){
       check(obj.Key?.startsWith(prefix),'S3 の配信先が異なります。')
       const key=obj.Key!.slice(prefix.length)
-      if(!prefix&&key.startsWith('releases/'))continue // pre-admin root release
+      // Rollback to the bootstrap version permits newer releases beside it.
+      // Initial installation rejects a bucket already containing such versions.
+      if(!prefix&&!expected&&key.startsWith('releases/'))continue
       const item=expected?.get(key)
       check(remaining.delete(key)&&(!expected||(item?.size===obj.Size&&item?.etag===obj.ETag)),
         '同じ版の S3 オブジェクトが配信原稿と異なります。')
@@ -90,6 +93,33 @@ async function inventory(client:Storage,c:AwsConfig,prefix:string,remaining:Set<
   }while(token)
 }
 
+// The initial CloudFront gate reads from the bucket root. Reproduce the exact
+// key order in stage(..., bootstrap=true) before accepting an offline export.
+export function bootstrapFiles(r:Release){
+  check(!r.groups && /^[a-f0-9]{24}$/.test(r.id),'初回配信用の版を指定してください。')
+  const hashes=new Map<string,string>()
+  const files=scan(r.dir,publicFiles(r),false,hashes)
+  const hash=createHash('sha256')
+  function add(key:string){
+    const sum=hashes.get(key)
+    check(sum,'初回版のファイルが不正です。')
+    hash.update(key+'\0').update(sum)
+    hashes.delete(key)
+  }
+  for(const key of ['reader.css','assets/'+r.js,'assets/'+r.css,'books.json','catalog.json',
+    'mark.svg','kappa.webp','kokoro.webp','koya.webp','tono.webp','valley.webp','ngram/engine.js'])add(key)
+  for(const key of publicFiles(r))if(key.startsWith('texts/'))add(key)
+  for(const key of ['index.html','reader.js','robots.txt','sitemap.xml'])add(key)
+  for(const key of publicFiles(r))if(key.endsWith('.ngz'))add(key)
+  check(!hashes.size&&hash.digest('hex').slice(0,24)===r.id,'書き出し後に配信用ファイルが変わりました。初回版を再出力してください。')
+  return {
+    count:files.size,
+    async uploadTo(client:Storage,c:AwsConfig,log:Progress){
+      await checkPrivate(client,c)
+      await upload(client,c,r.dir,'',files,log,c.concurrency??32)
+    }
+  }
+}
 export async function transfer(client:Storage,c:AwsConfig,r:Release,log:Progress,uiOnly=false){
   const concurrency=c.concurrency??96
   check(Number.isInteger(concurrency)&&concurrency>=1&&concurrency<=160,'S3 の同時送信数を確認してください。')

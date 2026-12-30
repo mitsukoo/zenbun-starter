@@ -1,0 +1,43 @@
+name: First install
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, verify-install]
+permissions:
+  contents: read
+jobs:
+  new-library:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run admin:check
+      - run: npm test
+      - run: npx playwright install chromium
+      - run: npm run admin:init
+      - run: npm run admin:build
+      - run: node --import tsx scripts/check-install.mjs
+      - run: npm run admin:export -- deploy/publish.example.json
+      - run: node --import tsx scripts/check-delivery.mjs
+      - run: npm install --prefix data/local-admin/tools --no-save --no-audit --no-fund wrangler@4.177.0
+      - run: node --import tsx scripts/check-wrangler.mjs
+      - name: Validate the offline AWS initial upload
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath deploy/publish.example.json -Destination data/local-admin/publish.json
+          $out = Get-ChildItem data/bootstrap -Directory
+          npm run admin:aws -- (Join-Path $out.FullName 'aws')
