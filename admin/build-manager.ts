@@ -73,11 +73,26 @@ export class BuildManager {
       this.stage='プレビューを準備'
       const ready=await this.open(temp)
       if(this.closed){ready.close();return}
-      try{renameSync(temp,this.archivePath)}
-      catch(e){ready.close();throw e}
+      // Windows may refuse to replace a ZIP while the previous preview
+      // still holds it open. Keep serving it until the new ZIP is validated.
       const old=this.hosted
+      const releaseOld=process.platform==='win32'&&!!old
+      if(releaseOld){
+        this.hosted=undefined
+        old.close()
+      }
+      try{renameSync(temp,this.archivePath)}
+      catch(e){
+        ready.close()
+        if(releaseOld&&!this.closed){
+          const recovered=await this.open(this.archivePath)
+          if(this.closed)recovered.close()
+          else this.hosted=recovered
+        }
+        throw e
+      }
       this.hosted=ready
-      old?.close()
+      if(!releaseOld)old?.close()
     } catch(e) {
       this.error=(e as Error).message
       if(this.error.includes('ENOSPC'))this.error='空き容量が不足しています。前のプレビューを保持します。'

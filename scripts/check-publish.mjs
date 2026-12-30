@@ -154,7 +154,10 @@ async function exercise(browser,library,url){
     await wait(150)
   }
   const rebuilt=await status()
-  assert(!rebuilt.stale,'edited sample must be regenerated')
+  if(rebuilt.stale){
+    const preview=await (await page.request.get(url+'/api/static')).json()
+    assert.fail('edited sample must be regenerated: '+(preview.error||'preview out of date'))
+  }
   await page.reload()
   await choose('プログラムのみ更新')
   for(const site of keys)assert(await destination(site).isDisabled())
